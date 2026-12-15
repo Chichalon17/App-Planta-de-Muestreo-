@@ -1,0 +1,15 @@
+{
+  "name": "paros-hemco-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "vendor": "node scripts/copy-vendor.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "chart.js": "^4.4.0",
+    "xlsx": "^0.18.5"
+  }
+}

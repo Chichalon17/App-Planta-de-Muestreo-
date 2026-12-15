@@ -1,0 +1,10 @@
+node_modules/
+app/android/
+backend/.venv/
+backend/python_modules/
+backend/.wrangler/
+__pycache__/
+*.db
+.DS_Store
+*.jks
+*.keystore

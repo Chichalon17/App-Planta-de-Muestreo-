@@ -1,0 +1,11 @@
+name = "paros-hemco-api"
+main = "src/main.py"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["python_workers"]
+
+# Base de datos PROPIA de los paros (no es la del inventario)
+[[d1_databases]]
+binding = "DB"
+database_name = "paros-hemco"
+database_id = "REEMPLAZAR_CON_EL_ID_DE_TU_BASE_D1"
+migrations_dir = "migrations"

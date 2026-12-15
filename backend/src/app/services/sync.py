@@ -1,0 +1,56 @@
+"""Aplica en orden la cola de acciones hechas sin conexión. Idempotente por client_id."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+
+from ..errors import AppError, now_iso
+from . import paros
+
+ACCIONES = ("paro_create", "paro_update", "paro_delete")  # todos los roles; el servicio revisa dueño o rol
+DIAS_SNAPSHOT = 62
+
+
+async def _apply(db, user, t, p, cid):
+    if t == "paro_create":
+        return {"server_id": await paros.create_paro(db, user, p, p.get("paro_client_id") or cid)}
+    if t == "paro_update":
+        await paros.update_paro(db, user, p.get("paro_client_id"), p.get("changes") or {}); return {}
+    if t == "paro_delete":
+        await paros.delete_paro(db, user, p.get("paro_client_id")); return {}
+    raise AppError(422, f"Acción desconocida: {t}")
+
+
+async def apply_actions(db, user: dict, actions: list[dict]) -> list[dict]:
+    results = []
+    for a in actions:
+        cid, t, p = a.get("client_id"), a.get("type"), a.get("payload") or {}
+        if not cid:
+            results.append({"client_id": None, "status": "rejected", "message": "Falta client_id"}); continue
+        prev = await db.fetch_one("SELECT result FROM paro_sync_log WHERE client_id = ?", (cid,))
+        if prev:
+            res = json.loads(prev["result"]); res["status"] = "duplicate"; results.append(res); continue
+        if t not in ACCIONES:
+            res = {"client_id": cid, "status": "rejected", "message": f"Acción desconocida: {t}"}
+        else:
+            try:
+                res = {"client_id": cid, "status": "applied", "message": None, **(await _apply(db, user, t, p, cid) or {})}
+            except AppError as e:
+                res = {"client_id": cid, "status": "rejected", "message": e.message}
+            except Exception as e:  # nunca bloquear la cola por una acción rota
+                res = {"client_id": cid, "status": "rejected", "message": f"Error inesperado: {type(e).__name__}: {e}"[:300]}
+        await db.execute("INSERT INTO paro_sync_log (client_id, user_id, result, created_at) VALUES (?,?,?,?)",
+                         (cid, user["id"], json.dumps(res, ensure_ascii=False), now_iso()))
+        results.append(res)
+    return results
+
+
+async def snapshot(db, user: dict) -> dict:
+    desde = (datetime.now(paros.NICARAGUA) - timedelta(days=DIAS_SNAPSHOT)).strftime("%Y-%m-%d")
+    return {
+        "fallas": await paros.list_fallas(db),
+        "cargos": await db.fetch_all("SELECT * FROM cargos WHERE active = 1 ORDER BY name"),
+        "paros": await paros.list_paros(db, desde=desde),
+        "desde": desde,
+        "snapshot_at": now_iso(),
+    }

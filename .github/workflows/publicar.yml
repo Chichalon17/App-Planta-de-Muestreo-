@@ -1,0 +1,170 @@
+# App de paros de la planta de muestreo. Publica todo al subir cambios a main:
+#  1) servidor (Cloudflare Worker "paros-hemco-api" + base D1 PROPIA "paros-hemco",
+#     separada de la del inventario; con migraciones y primer admin)
+#  2) app web PWA (GitHub Pages) -> para iPhone (Safari) y PC
+#  3) APK de Android -> en la sección Releases del repositorio
+# Secretos necesarios (Settings > Secrets and variables > Actions):
+#  CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, JWT_SECRET, ADMIN_USER, ADMIN_PASSWORD
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Una publicación a la vez (si se suben cambios seguidos, esperan su turno)
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+jobs:
+  servidor:
+    runs-on: ubuntu-latest
+    outputs:
+      api_url: ${{ steps.deploy.outputs.api_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ¿Hay cuenta de Cloudflare conectada?
+        id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "Falta CLOUDFLARE_API_TOKEN: se omite el servidor"; echo "skip=1" >> $GITHUB_OUTPUT; exit 0; fi
+          if [ ${#JWT_SECRET} -lt 20 ]; then echo "::error::Falta el secreto JWT_SECRET (mínimo 20 caracteres)"; exit 1; fi
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != '1'
+        with: { node-version: 22 }
+      - uses: astral-sh/setup-uv@v5
+        if: steps.check.outputs.skip != '1'
+      - name: Crear la base D1 si no existe y poner su id
+        if: steps.check.outputs.skip != '1'
+        working-directory: backend
+        run: |
+          ID=$(npx -y wrangler@latest d1 list --json | python3 -c "import sys,json;print(next((d['uuid'] for d in json.load(sys.stdin) if d['name']=='paros-hemco'),''))")
+          if [ -z "$ID" ]; then
+            npx -y wrangler@latest d1 create paros-hemco
+            ID=$(npx -y wrangler@latest d1 list --json | python3 -c "import sys,json;print(next(d['uuid'] for d in json.load(sys.stdin) if d['name']=='paros-hemco'))")
+          fi
+          sed -i "s/REEMPLAZAR_CON_EL_ID_DE_TU_BASE_D1/$ID/" wrangler.toml
+      - name: Aplicar migraciones (tablas de usuarios, fallas y paros)
+        if: steps.check.outputs.skip != '1'
+        working-directory: backend
+        run: npx -y wrangler@latest d1 migrations apply paros-hemco --remote
+      - name: Crear el primer administrador (solo si no hay ninguno)
+        if: steps.check.outputs.skip != '1'
+        working-directory: backend
+        env:
+          ADMIN_USER: ${{ secrets.ADMIN_USER }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          N=$(npx -y wrangler@latest d1 execute paros-hemco --remote --json --command "SELECT COUNT(*) AS n FROM users WHERE role='admin'" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['results'][0]['n'])")
+          if [ "$N" = "0" ] && [ -n "$ADMIN_USER" ]; then
+            python3 scripts/create_admin.py "$ADMIN_USER" "Administrador" "$ADMIN_PASSWORD" > /tmp/admin.sql
+            npx -y wrangler@latest d1 execute paros-hemco --remote --file /tmp/admin.sql
+          fi
+      - name: Publicar el servidor
+        id: deploy
+        if: steps.check.outputs.skip != '1'
+        working-directory: backend
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          uv run pywrangler deploy | tee /tmp/deploy.log
+          printf '%s' "$JWT_SECRET" | npx -y wrangler@latest secret put JWT_SECRET
+          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
+          echo "api_url=$URL" >> $GITHUB_OUTPUT
+          curl -fsS "$URL/api/health"
+
+  web:
+    # App web (PWA) en GitHub Pages: https://<usuario>.github.io/<repositorio>/ (iPhone desde Safari)
+    needs: servidor
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Marcar versión (para que los navegadores carguen lo nuevo)
+        run: sed -i "s/__V__/${GITHUB_SHA::7}/g" app/www/index.html app/www/sw.js
+      - name: Apuntar la app al servidor
+        if: needs.servidor.outputs.api_url != ''
+        run: sed -i "s#^export const DEFAULT_API = .*#export const DEFAULT_API = \"${{ needs.servidor.outputs.api_url }}\";#" app/www/js/config.js
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: app/www }
+      - id: pages
+        uses: actions/deploy-pages@v4
+
+  apk:
+    needs: servidor
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Marcar versión (para que los navegadores carguen lo nuevo)
+        run: sed -i "s/__V__/${GITHUB_SHA::7}/g" app/www/index.html app/www/sw.js
+      - name: Apuntar la app al servidor
+        if: needs.servidor.outputs.api_url != ''
+        run: sed -i "s#^export const DEFAULT_API = .*#export const DEFAULT_API = \"${{ needs.servidor.outputs.api_url }}\";#" app/www/js/config.js
+      - name: Preparar proyecto Android
+        working-directory: app
+        run: |
+          npm ci
+          npm run vendor
+          npx cap add android
+          # Ícono con el diente de león
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          for d in android/app/src/main/res/mipmap-*; do
+            cp www/icons/icon-192.png "$d/ic_launcher.png"; cp www/icons/icon-192.png "$d/ic_launcher_round.png"
+          done
+          npx cap sync android
+      - name: Número de versión (para que Android acepte la actualización)
+        working-directory: app/android
+        run: |
+          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" app/build.gradle
+          grep -E "versionCode|versionName" app/build.gradle
+      - name: Compilar APK
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../../Paros-HEMCO.apk
+      - name: Firmar con la llave fija (las actualizaciones se instalan encima)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::warning::Faltan ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD: la APK queda con firma temporal y no se podrá actualizar encima"
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > /tmp/hemco.jks
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks /tmp/hemco.jks --ks-key-alias hemco --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+            --out Paros-HEMCO-firmada.apk Paros-HEMCO.apk
+          "$BT/apksigner" verify --print-certs Paros-HEMCO-firmada.apk | head -3
+          mv Paros-HEMCO-firmada.apk Paros-HEMCO.apk
+          rm -f /tmp/hemco.jks
+      - name: Subir APK a Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk --yes --cleanup-tag || true
+          gh release create apk Paros-HEMCO.apk --title "Paros Planta de Muestreo (Android)" \
+            --notes "APK generada automáticamente desde el commit ${GITHUB_SHA::7}. Descargala en el teléfono y abrila para instalar."

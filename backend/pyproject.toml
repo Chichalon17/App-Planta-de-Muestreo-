@@ -1,0 +1,13 @@
+[project]
+name = "paros-hemco-api"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["fastapi"]
+
+[dependency-groups]
+dev = ["workers-py", "workers-runtime-sdk", "pytest", "pytest-asyncio", "httpx", "uvicorn"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["src"]
+testpaths = ["tests"]

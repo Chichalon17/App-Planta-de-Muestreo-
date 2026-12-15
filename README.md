@@ -1,0 +1,67 @@
+# Paros · Planta de Muestreo (HEMCO)
+
+App para registrar los paros de la planta de muestreo y ver cuántos minutos se pierden por cada falla.
+
+- **Registrar**: primero se elige el tipo de paro (**Eléctrico**, **Mecánico** u **Operativo**), después la fase (Fase 1 o Fase 2; las operativas no llevan fase) y solo aparecen las fallas de esa categoría y fase. Si la falla es de una banda o de un muestreador, la app pregunta cuál (Banda 1 a 8, Muestreador 1 a 3). Luego fecha, hora de inicio y de fin (los minutos se calculan solos) y un comentario.
+- **Paro en curso**: si el paro todavía sigue, se guarda sin hora de fin y después se toca **Terminar ahora**.
+- **Paros**: lista por día con el total de minutos de cada día. Cada quien edita o borra los suyos; el administrador y el encargado, todos.
+- **Gráfica**: minutos por falla, por tipo (eléctrico, mecánico, operativo), por día y por banda o muestreador, con filtro de fechas. Exporta a Excel desde la PC o el navegador.
+- **Ajustes** (administrador): usuarios con rol, cargo y cédula (igual que la app de inventario), cargos y el catálogo de fallas (agregar, renombrar u ocultar).
+- **Sin conexión**: los paros se guardan en el teléfono y se envían solos cuando vuelve la señal.
+- **Plataformas**: APK para Android, app web instalable (PWA) para iPhone desde Safari y navegador en la PC.
+
+Las animaciones, el inicio con el logo de Mineros, el login con usuario o cédula, los roles y el modo sin conexión vienen de la app de inventario de HEMCO.
+
+## Base de datos
+
+Usa su **propia base D1 en Cloudflare, llamada `paros-hemco`**, en la misma cuenta que el inventario pero **separada**: no toca la base `inventario-hemco`. Por eso las cuentas de usuario son propias de esta app (el primer administrador se crea solo al publicar, y los demás usuarios se crean en Ajustes).
+
+Tablas (`backend/migrations/0001_init.sql`): `users` y `cargos` (misma estructura que el inventario), `paro_fallas` (catálogo), `paros` y `paro_sync_log`.
+
+## Catálogo inicial de fallas
+
+| Tipo | Fase | Fallas |
+|---|---|---|
+| Eléctrico | 1 | Motor de banda en fallo (Banda 1 a 8), motor de muestreador en fallo (1 a 3), motor de la zaranda, motor de trituradora, vibroking 4 en las tolvas |
+| Eléctrico | 2 | Resistencia del divisor rotatorio, controladores de temperatura, falla de breaker del divisor empacador |
+| Mecánico | 1 | Caja de reducción (Banda 1 a 8), raspador en mal estado, rodo en mal estado, banda desentrada, cadena de muestreador rota |
+| Mecánico | 2 | Rodos de arrastre, sello, cuchilla de corte, resortes de sartenes, plástico con empalme defectuoso, cambio de plástico |
+| Operativo | – | Falta de camiones, falta de volquetes, muestreadores pegados por mucho mineral, error en el etiquetado |
+
+Cada tipo y fase tiene además **"Otra"**, que pide explicar en el comentario.
+
+## Puesta en marcha (una sola vez)
+
+1. Creá un repositorio nuevo en GitHub y subí esta carpeta tal cual (con la carpeta `.github`).
+2. En el repositorio nuevo: **Settings → Secrets and variables → Actions → New repository secret**. Creá estos secretos:
+   - `CLOUDFLARE_API_TOKEN`: el **mismo token** que usa el inventario (tiene permiso de Workers y D1).
+   - `CLOUDFLARE_ACCOUNT_ID`: el **mismo Account ID** del inventario.
+   - `JWT_SECRET`: un texto largo y secreto nuevo (mínimo 20 letras y números al azar).
+   - `ADMIN_USER` y `ADMIN_PASSWORD`: tu usuario y contraseña de administrador para esta app (mínimo 6 caracteres).
+   - Opcional: `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, los mismos del inventario, para que la APK se pueda actualizar encima sin desinstalar.
+3. **Settings → Pages → Source: GitHub Actions**.
+4. **Actions → Publicar → Run workflow**. Al terminar:
+   - Se crea la base `paros-hemco` (solo la primera vez) con sus tablas y el catálogo de fallas.
+   - El servidor queda en `https://paros-hemco-api.<tu-subdominio>.workers.dev`.
+   - La app web queda en `https://<tu-usuario>.github.io/<repositorio>/`.
+   - La **APK** queda en **Releases** con el nombre `Paros-HEMCO.apk`.
+
+Cada cambio que se sube vuelve a publicar todo solo.
+
+## Instalar
+
+- **Android**: descargá `Paros-HEMCO.apk` desde Releases en el teléfono, abrila y permití "instalar apps de origen desconocido".
+- **iPhone**: abrí la dirección de la app web en **Safari**, tocá Compartir y **Agregar a pantalla de inicio**.
+- **PC**: abrí la dirección de la app web en el navegador.
+
+## Desarrollo
+
+```bash
+cd backend && pip install fastapi uvicorn httpx pytest pytest-asyncio
+python -m pytest                                  # pruebas del servidor
+JWT_SECRET=dev python server_local.py             # servidor local con SQLite en :8000
+python scripts/create_admin.py cesar "César" clave123 | sqlite3 paros.db   # primer admin local
+cd ../app && npm install && npm run vendor && python -m http.server -d www 5173
+```
+
+Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/js/config.js` a `http://localhost:8000`.

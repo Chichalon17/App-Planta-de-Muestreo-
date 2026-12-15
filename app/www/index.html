@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B4D3B">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Paros">
+  <title>Paros · Planta de Muestreo</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=__V__">
+</head>
+<body>
+  <div id="splash" aria-hidden="true">
+    <svg class="dandelion" viewBox="0 0 220 260" xmlns="http://www.w3.org/2000/svg">
+      <path class="stem" d="M98 128 C92 175 86 215 70 255" fill="none" stroke="#7AC943" stroke-width="5" stroke-linecap="round"/>
+      <g id="rays"></g>
+      <circle cx="100" cy="125" r="9" fill="#7AC943"/>
+      <g id="seeds"></g>
+    </svg>
+    <div class="splash-text">
+      <div class="mineros">Mineros</div>
+      <div class="nicaragua">NICARAGUA</div>
+    </div>
+  </div>
+  <div id="app"></div>
+  <div id="modal" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <script src="vendor/chart.umd.min.js" defer></script>
+  <script src="vendor/xlsx.mini.min.js" defer></script>
+  <script type="module" src="js/app.js?v=__V__"></script>
+</body>
+</html>
