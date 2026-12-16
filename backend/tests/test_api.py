@@ -130,7 +130,7 @@ async def _sync(client, hh, *actions):
 
 
 async def test_supervisor_y_jefe_solo_ven(client, h, db):
-    for u, role in (("sup", "supervisor"), ("jefa", "jefe")):
+    for u, role in (("sup", "supervisor"), ("jefa", "jefe"), ("superi", "superintendente")):
         r = await client.post("/api/users", headers=h["admin"], json={"username": u, "full_name": u.title(), "password": "clave123", "role": role})
         assert r.status_code == 201, r.text
     hs = await login(client, "sup", "clave123")
@@ -142,6 +142,13 @@ async def test_supervisor_y_jefe_solo_ven(client, h, db):
     assert "solo puede ver" in res[0]["message"]
     snap = (await client.get("/api/sync/snapshot", headers=hs)).json()
     assert "camiones" in snap and "paros" in snap
+    # superintendente: igual que jefe, solo ve y recibe avisos
+    hi = await login(client, "superi", "clave123")
+    res = await _sync(client, hi, ("paro_create", {"paro_client_id": "p-superi", "falla_id": falla["id"], "detalle": "Banda 1",
+                                                   "fecha_inicio": "2026-12-01", "hora_inicio": "08:00", "fecha_fin": "2026-12-01", "hora_fin": "08:30"}))
+    assert res[0]["status"] == "rejected"
+    assert "paros" in (await client.get("/api/sync/snapshot", headers=hi)).json()
+    assert (await client.get("/api/push/clave", headers=hi)).status_code == 200
 
 
 async def test_camiones_por_dia(client, h):

@@ -6,7 +6,7 @@ import { $, toast } from "./app.js";
 import { apiBase } from "./config.js";
 import { icon } from "./icons.js";
 
-const RECIBEN = ["supervisor", "jefe", "admin"];
+const RECIBEN = ["encargado", "supervisor", "jefe", "superintendente", "admin"];
 export const recibeAvisos = () => RECIBEN.includes(S.user?.role);
 
 const esNativa = () => !!window.Capacitor?.isNativePlatform?.();

@@ -63,14 +63,14 @@ class UserIn(BaseModel):
     username: str = Field(min_length=2)
     full_name: str = Field(min_length=2)
     password: str = Field(min_length=6)
-    role: Literal["admin", "encargado", "trabajador", "supervisor", "jefe"]
+    role: Literal["admin", "encargado", "trabajador", "supervisor", "jefe", "superintendente"]
     cargo_id: Optional[int] = None
     cedula: Optional[str] = None
 
 
 class UserPatch(BaseModel):
     full_name: Optional[str] = None
-    role: Optional[Literal["admin", "encargado", "trabajador", "supervisor", "jefe"]] = None
+    role: Optional[Literal["admin", "encargado", "trabajador", "supervisor", "jefe", "superintendente"]] = None
     active: Optional[int] = None
     cargo_id: Optional[int] = None  # 0 = quitar cargo
     cedula: Optional[str] = None    # "" = quitar cédula

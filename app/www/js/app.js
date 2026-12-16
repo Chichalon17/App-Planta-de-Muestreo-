@@ -46,16 +46,19 @@ const ui = { tab: null, reg: nuevoRegistro(), filtroCat: "" };
 
 const BASE = [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["camiones", "camion", "Día"], ["grafica", "grafica", "Gráfica"]];
 const SOLO_GRAFICAS = [["grafica", "grafica", "Gráficas"]];
+// Supervisor, jefe y superintendente: historial de paros (solo ver) y gráficas
+const HISTORIAL_Y_GRAFICAS = [["paros", "paros", "Historial"], ["grafica", "grafica", "Gráficas"]];
 const TABS = {
   trabajador: BASE,
   admin: [...BASE, ["ajustes", "ajustes", "Ajustes"]],
-  // Encargado, supervisor y jefe solo ven las gráficas (y las exportan a Excel o PDF); registran los trabajadores
+  // Registran los trabajadores. Encargado: solo gráficas. Supervisor, jefe y superintendente: historial y gráficas (solo ver).
   encargado: SOLO_GRAFICAS,
-  supervisor: SOLO_GRAFICAS,
-  jefe: SOLO_GRAFICAS,
+  supervisor: HISTORIAL_Y_GRAFICAS,
+  jefe: HISTORIAL_Y_GRAFICAS,
+  superintendente: HISTORIAL_Y_GRAFICAS,
 };
-export const ROL = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador", supervisor: "Supervisor", jefe: "Jefe" };
-export const soloVer = () => ["encargado", "supervisor", "jefe"].includes(S.user?.role);
+export const ROL = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador", supervisor: "Supervisor", jefe: "Jefe", superintendente: "Superintendente" };
+export const soloVer = () => ["encargado", "supervisor", "jefe", "superintendente"].includes(S.user?.role);
 
 const enCurso = () => S.snap.paros.filter((p) => !p.hora_fin);
 const navBadges = () => ({ paros: enCurso().length });

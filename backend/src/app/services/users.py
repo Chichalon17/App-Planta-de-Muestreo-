@@ -5,7 +5,7 @@ import re
 from ..errors import AppError, now_iso
 from ..security import hash_password
 
-ROLES = ("admin", "encargado", "trabajador", "supervisor", "jefe")
+ROLES = ("admin", "encargado", "trabajador", "supervisor", "jefe", "superintendente")
 CEDULA_RE = re.compile(r"^\d{3}-\d{6}-\d{4}[A-Z]$")
 
 

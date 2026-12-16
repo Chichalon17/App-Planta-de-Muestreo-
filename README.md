@@ -84,6 +84,12 @@ Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/j
 - **Exportar**: las gráficas se exportan a Excel y a PDF (en el teléfono se pueden compartir directo).
 - **Borrar un paro**: solo en los primeros 5 minutos después de registrarlo; después solo se edita. Lo revisa también el servidor, para todos.
 
+## Novedades (16-dic-2026, historial para jefaturas)
+
+- **Supervisor, jefe y superintendente** ven el historial de paros y las gráficas, y exportan a Excel o PDF. No registran, no editan ni borran. El encargado sigue viendo solo las gráficas.
+- **Rol superintendente**: nuevo, con los mismos permisos que jefe; recibe los avisos cuando la planta para y cuando reanuda.
+- Migración `0005_rol_superintendente.sql`: rehace la tabla `users` (como la 0002) solo para aceptar el rol nuevo, conservando a todos los usuarios con su mismo id, clave y datos.
+
 ## Aviso de cada paro (16-dic-2026)
 
 - Supervisores, jefes y el administrador pueden activar en la pestaña Gráficas un aviso que les llega al teléfono cada vez que se registra un paro (tipo, falla, hora y quién lo reportó).

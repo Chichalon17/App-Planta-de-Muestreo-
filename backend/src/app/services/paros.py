@@ -14,12 +14,12 @@ DETALLES = {
 NICARAGUA = timezone(timedelta(hours=-6))  # sin horario de verano
 MAX_MINUTOS = 7 * 24 * 60
 STAFF = ("admin",)  # puede corregir o borrar registros de otros
-SOLO_VER = ("encargado", "supervisor", "jefe")  # solo ven las gráficas de paros y camiones (César, 16-dic-2026)
+SOLO_VER = ("encargado", "supervisor", "jefe", "superintendente")  # no registran; solo ven (César, 16-dic-2026)
 
 
 def puede_registrar(user: dict):
     if user["role"] in SOLO_VER:
-        raise AppError(403, "Tu usuario solo puede ver las gráficas")
+        raise AppError(403, "Tu usuario solo puede ver (no registra)")
 
 
 # ---------- catálogo de fallas ----------
