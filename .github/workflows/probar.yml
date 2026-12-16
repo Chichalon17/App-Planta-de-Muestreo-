@@ -36,3 +36,11 @@ jobs:
               -H "Origin: https://localhost" -H "Content-Type: application/json" --data "$BODY" | grep -iE "^HTTP|access-control|cf-ray|content-type"
             python3 -c 'import json;d=json.load(open("/tmp/r.json"));print("token recibido:", bool(d.get("token")), "| detalle:", str(d.get("detail",""))[:200])' || head -c 600 /tmp/r.json
           done
+          T=$(python3 -c 'import json;print(json.load(open("/tmp/r.json"))["token"])')
+          for P in /api/auth/me /api/sync/snapshot /api/fallas /api/users; do
+            echo "== GET $P con la sesión del admin"
+            curl -sS -m 60 -o /tmp/g.json -w "HTTP %{http_code} en %{time_total}s\n" -H "Origin: https://localhost" -H "Authorization: Bearer $T" "$U$P"
+            python3 -c 'import json;d=json.load(open("/tmp/g.json"));print({k:(len(v) if isinstance(v,list) else ("..." if k in ("user","token") else v)) for k,v in d.items()} if isinstance(d,dict) else "lista de %d"%len(d))' || head -c 400 /tmp/g.json
+          done
+          echo "== POST /api/sync vacío"
+          curl -sS -m 60 -w "\nHTTP %{http_code} en %{time_total}s\n" -X POST -H "Origin: https://localhost" -H "Content-Type: application/json" -H "Authorization: Bearer $T" --data '{"actions":[]}' "$U/api/sync"
