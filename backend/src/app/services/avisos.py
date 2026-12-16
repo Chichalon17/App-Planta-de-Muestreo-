@@ -82,17 +82,39 @@ async def estado(db, user: dict, endpoint: str | None) -> dict:
     return {"activa": activa, "dispositivos": total["n"], "puede": user["role"] in RECIBEN}
 
 
+def hora12(h: str | None) -> str:
+    """"22:30" -> "10:30 p. m." """
+    if not h:
+        return ""
+    hh, mm = (int(x) for x in h.split(":")[:2])
+    return f"{(hh + 11) % 12 + 1}:{mm:02d} {'a. m.' if hh < 12 else 'p. m.'}"
+
+
+def _que(p: dict) -> str:
+    falla = p["falla"]
+    if len(falla) > 1 and falla[1].islower():
+        falla = falla[0].lower() + falla[1:]
+    return falla + (f" ({p['detalle']})" if p.get("detalle") else "")
+
+
+def _dur(m) -> str:
+    m = int(m or 0)
+    h, r = divmod(m, 60)
+    return f"{h} h {r} min" if h and r else f"{h} h" if h else f"{r} min"
+
+
 def _mensaje(p: dict) -> dict:
-    tipo = CATEGORIAS.get(p["categoria"], p["categoria"])
-    titulo = f"Paro {tipo}" + (f" · Fase {p['fase']}" if p.get("fase") else "")
-    falla = p["falla"] + (f" · {p['detalle']}" if p.get("detalle") else "")
+    """Aviso casual de que la planta paró (si ya se registró terminado, dice también cuándo reanudó)."""
+    cuerpo = f"Por {_que(p)} a las {hora12(p['hora_inicio'])}"
     if p.get("hora_fin"):
-        cuando = f"{p['hora_inicio']} a {p['hora_fin']} ({p.get('minutos') or 0} min)"
-    else:
-        cuando = f"Desde las {p['hora_inicio']}, sigue en curso"
-    fecha = f"{p['fecha_inicio'][8:]}/{p['fecha_inicio'][5:7]}"
-    return {"title": titulo, "body": f"{falla}\n{fecha} · {cuando}\nReportó: {p.get('usuario') or ''}",
-            "tag": f"paro-{p['client_id']}", "url": "./"}
+        cuerpo += f". Reanudó a las {hora12(p['hora_fin'])} ({_dur(p.get('minutos'))})"
+    return {"title": "Planta de muestreo paró", "body": cuerpo, "tag": f"paro-{p['client_id']}", "url": "./"}
+
+
+def _mensaje_reanuda(p: dict) -> dict:
+    return {"title": f"Planta de muestreo reanuda operación a las {hora12(p['hora_fin'])}",
+            "body": f"El paro por {_que(p)} duró {_dur(p.get('minutos'))}",
+            "tag": f"reanuda-{p['client_id']}", "url": "./"}
 
 
 async def _enviar_a(db, sender, subs: list[dict], payload: dict, sub_claim: str) -> int:
@@ -120,30 +142,38 @@ async def _enviar_a(db, sender, subs: list[dict], payload: dict, sub_claim: str)
     return ok
 
 
-async def avisar_paros(db, sender, autor: dict, paro_ids: list[str], sub_claim: str) -> int:
-    """Avisa de los paros nuevos a supervisores, jefes y administrador (menos a quien lo registró)."""
-    if not paro_ids or sender is None:
+async def _paros(db, ids: list[str]) -> list[dict]:
+    if not ids:
+        return []
+    marcas = ",".join("?" * len(ids))
+    return await db.fetch_all(
+        f"SELECT p.* FROM paros p WHERE p.deleted = 0 AND p.client_id IN ({marcas}) ORDER BY p.fecha_inicio, p.hora_inicio",
+        list(ids))
+
+
+async def avisar_paros(db, sender, autor: dict, paro_ids: list[str], sub_claim: str,
+                       reanudados: list[str] | None = None) -> int:
+    """Avisa a supervisores, jefes y administrador (menos a quien lo registró) cuando la planta para y cuando reanuda."""
+    if sender is None or not (paro_ids or reanudados):
         return 0
-    marcas = ",".join("?" * len(paro_ids))
-    paros_ = await db.fetch_all(
-        "SELECT p.*, u.full_name AS usuario FROM paros p JOIN users u ON u.id = p.user_id "
-        f"WHERE p.deleted = 0 AND p.client_id IN ({marcas}) ORDER BY p.fecha_inicio, p.hora_inicio", list(paro_ids))
-    if not paros_:
+    mensajes = [_mensaje(p) for p in await _paros(db, paro_ids)]
+    mensajes += [_mensaje_reanuda(p) for p in await _paros(db, reanudados or []) if p.get("hora_fin")]
+    if not mensajes:
         return 0
     roles = ",".join("?" * len(RECIBEN))
     subs = await db.fetch_all(
         "SELECT s.* FROM push_suscripciones s JOIN users u ON u.id = s.user_id "
         f"WHERE u.active = 1 AND u.role IN ({roles}) AND s.user_id <> ? AND s.fallos < 20", [*RECIBEN, autor["id"]])
-    if len(paros_) <= 3:
-        enviados = 0
-        for p in paros_:
-            enviados += await _enviar_a(db, sender, subs, _mensaje(p), sub_claim)
-        return enviados
-    # Si llegan muchos juntos (por ejemplo al volver la señal) va un solo aviso
-    lineas = [f"{CATEGORIAS.get(p['categoria'], '')}: {p['falla']} {p['hora_inicio']}" for p in paros_[:4]]
-    payload = {"title": f"{len(paros_)} paros nuevos", "body": "\n".join(lineas) + (f"\ny {len(paros_) - 4} más" if len(paros_) > 4 else ""),
-               "tag": "paros-varios", "url": "./"}
-    return await _enviar_a(db, sender, subs, payload, sub_claim)
+    if len(mensajes) > 3:
+        # Si llegan muchos juntos (por ejemplo al volver la señal) va un solo aviso
+        lineas = [f"{m['title']}: {m['body']}" for m in mensajes[:4]]
+        mensajes = [{"title": f"{len(mensajes)} avisos de la planta de muestreo",
+                     "body": "\n".join(lineas) + (f"\ny {len(mensajes) - 4} más" if len(mensajes) > 4 else ""),
+                     "tag": "paros-varios", "url": "./"}]
+    enviados = 0
+    for m in mensajes:
+        enviados += await _enviar_a(db, sender, subs, m, sub_claim)
+    return enviados
 
 
 async def probar(db, sender, user: dict, sub_claim: str) -> int:

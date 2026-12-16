@@ -73,6 +73,13 @@ Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/j
 - **Aviso por WhatsApp**: al guardar un paro se ofrece abrir WhatsApp con el mensaje listo (tipo, falla, hora, duración, comentario, quién reportó); la persona elige el grupo y toca Enviar. También hay un botón WhatsApp en cada paro.
 - La migración `0002_turnos_fotos_roles.sql` rehace la tabla `users` para aceptar los roles nuevos conservando a todos los usuarios con el mismo id, y crea `turnos` y `paro_fotos`. La tabla `turnos` quedó sin uso (vacía) cuando los camiones pasaron a contarse por día; no se borra.
 
+## Novedades (16-dic-2026, noche)
+
+- **Registro al toque**: se elige tipo, fase, falla y banda, y al tocar "Registrar paro" empieza a contar desde ese momento y se sube enseguida. Si el paro empezó antes, se abre "¿Empezó antes? Poner la hora".
+- **Paro terminado**: el paro en curso sale arriba en "Registrar" con un contador que avanza solo y un botón grande "Paro terminado" que guarda la hora de fin.
+- **WhatsApp corto**: al registrar, "Planta de muestreo paró por (falla) a las (hora)"; al terminar, "Planta de muestreo reanuda operación a las (hora)"; al guardar los camiones, "Se finalizó operación en planta de muestreo con N camiones a las (hora)". Sin nombre de quien reporta.
+- **Avisos**: supervisores y jefes reciben un aviso cuando la planta para y otro cuando reanuda.
+
 ## Aviso de cada paro (16-dic-2026)
 
 - Supervisores, jefes y el administrador pueden activar en la pestaña Gráficas un aviso que les llega al teléfono cada vez que se registra un paro (tipo, falla, hora y quién lo reportó).

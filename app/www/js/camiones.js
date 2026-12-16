@@ -1,18 +1,17 @@
 // Camiones procesados por día: al final del día se anota a qué hora paró la planta y cuántos camiones se procesaron.
 import { S, act, uuid } from "./api.js";
-import { $, $$, closeModal, esc, modal, puedeEditar, rerender, toast } from "./app.js";
-import { ahora, fechaLarga, hoy, sumarDias } from "./tiempo.js";
+import { $, $$, abrirWhatsApp, closeModal, esc, modal, ofrecerWhatsApp, puedeEditar, rerender, toast } from "./app.js";
+import { icon } from "./icons.js";
+import { ahora, fechaLarga, hora12, hoy, sumarDias } from "./tiempo.js";
 
 const MAX = 5000;
 // Si se anota de madrugada, casi siempre es el día anterior (la planta paró antes de medianoche)
 const fechaPorDefecto = () => (new Date().getHours() < 6 ? sumarDias(hoy(), -1) : hoy());
 const ui = { fecha: fechaPorDefecto(), hora: "", camiones: "", comentario: "" };
 
-export const hora12 = (h) => {
-  if (!h) return "";
-  const [H, M] = h.split(":").map(Number);
-  return `${((H + 11) % 12) + 1}:${String(M).padStart(2, "0")} ${H < 12 ? "a. m." : "p. m."}`;
-};
+// "Se finalizó operación en planta de muestreo con 120 camiones a las 10:30 p. m."
+export const mensajeCamiones = (t) =>
+  `Se finalizó operación en planta de muestreo con ${t.camiones} camiones a las ${hora12(t.hora_paro)}${t.fecha !== hoy() ? ` del ${t.fecha.slice(8)}/${t.fecha.slice(5, 7)}` : ""}`;
 const ocupado = (fecha, excepto) => (S.snap.camiones || []).find((t) => t.fecha === fecha && t.client_id !== excepto);
 const cantidadOk = (v) => v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= MAX;
 
@@ -48,8 +47,10 @@ export function renderCamiones(root) {
     const n = Number(ui.camiones);
     await act("camion_create", { camion_client_id: uuid(), fecha: ui.fecha, hora_paro: ui.hora, camiones: n, comentario: ui.comentario.trim() || null });
     toast(`Guardado: ${n} camiones el ${ui.fecha.slice(8)}/${ui.fecha.slice(5, 7)}`);
+    const guardado = { fecha: ui.fecha, hora_paro: ui.hora, camiones: n };
     Object.assign(ui, { hora: "", camiones: "", comentario: "" });
     rerender();
+    ofrecerWhatsApp("Camiones guardados", mensajeCamiones(guardado));
   };
   bindAcciones(root);
 }
@@ -68,12 +69,13 @@ function diaCard(t) {
       <div class="muted small">La planta paró a las ${hora12(t.hora_paro)} · ${esc(t.usuario || "")}${t.local ? ' <span class="tag local">Sin enviar</span>' : ""}</div></div>
       <div class="mins">${t.camiones}<div class="muted small">camiones</div></div></div>
     ${t.comentario ? `<div class="coment">${esc(t.comentario)}</div>` : ""}
-    ${puede ? `<div class="row foot"><span class="grow"></span><button class="btn alt sm" data-cedit="${t.client_id}">Editar</button><button class="btn alt sm danger-txt" data-cdel="${t.client_id}">Borrar</button></div>` : ""}
+    ${puede ? `<div class="row foot"><span class="grow"></span><button class="btn alt sm wa" data-cwa="${t.client_id}" title="Avisar por WhatsApp">${icon("whatsapp")}<span>WhatsApp</span></button><button class="btn alt sm" data-cedit="${t.client_id}">Editar</button><button class="btn alt sm danger-txt" data-cdel="${t.client_id}">Borrar</button></div>` : ""}
   </div>`;
 }
 
 function bindAcciones(root) {
   const find = (id) => (S.snap.camiones || []).find((t) => t.client_id === id);
+  $$("[data-cwa]", root).forEach((b) => (b.onclick = () => abrirWhatsApp(mensajeCamiones(find(b.dataset.cwa)))));
   $$("[data-cdel]", root).forEach((b) => (b.onclick = async () => {
     const t = find(b.dataset.cdel);
     if (!confirm(`¿Borrar los camiones del ${t.fecha}?`)) return;

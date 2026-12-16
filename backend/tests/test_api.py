@@ -223,11 +223,23 @@ async def test_notificacion_de_cada_paro(db, seed):
         assert url == sub["endpoint"] and headers["Content-Encoding"] == "aes128gcm"
         assert "aud" in _json.loads(webpush.b64u_dec(headers["Authorization"].split("t=")[1].split(".")[1]))
         msg = _json.loads(http_ece.decrypt(body, private_key=ua, auth_secret=auth, version="aes128gcm"))
-        assert msg["title"].startswith("Paro ") and "Banda 3" in msg["body"] and "Juan" in msg["body"] and "en curso" in msg["body"]
+        assert msg["title"] == "Planta de muestreo paró"
+        assert msg["body"].startswith("Por ") and "(Banda 3)" in msg["body"] and "a las 2:05 p. m." in msg["body"]
+        assert "Juan" not in msg["body"]
+
+        # Al terminar el paro llega otro aviso: la planta reanuda operación
+        def ultimo():
+            return _json.loads(http_ece.decrypt(enviados[-1][2], private_key=ua, auth_secret=auth, version="aes128gcm"))
+        await _sync(c, hj, ("paro_update", {"paro_client_id": "p-aviso", "changes": {"fecha_fin": "2026-12-16", "hora_fin": "14:50"}}))
+        assert len(enviados) == 2
+        assert ultimo()["title"] == "Planta de muestreo reanuda operación a las 2:50 p. m." and "45 min" in ultimo()["body"]
+        # Editar un paro ya terminado no vuelve a avisar
+        await _sync(c, hj, ("paro_update", {"paro_client_id": "p-aviso", "changes": {"comentario": "cambio de rodamiento"}}))
+        assert len(enviados) == 2
 
         # Reenviar el mismo paro no vuelve a avisar
         await _sync(c, hj, ("paro_create", paro))
-        assert len(enviados) == 1
+        assert len(enviados) == 2
         # Prueba manual
         assert (await c.post("/api/push/probar", headers=hs)).json()["enviadas"] == 1
         # Si el servicio dice que ya no existe (410), se borra la suscripción

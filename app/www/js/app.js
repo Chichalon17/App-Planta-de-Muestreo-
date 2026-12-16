@@ -3,7 +3,7 @@ import { playSplash } from "./splash.js";
 import { renderGrafica } from "./grafica.js";
 import { renderSettings } from "./settings.js";
 import { icon } from "./icons.js";
-import { ahora, calcMinutos, dur, fechaLarga, hoy, minutosEnCurso, sumarDias } from "./tiempo.js";
+import { ahora, calcMinutos, cronometro, dur, fechaLarga, hora12, hoy, sumarDias } from "./tiempo.js";
 import { MAX_FOTOS, bindBotonesFoto, botonesFoto, miniaturasNuevas, verFotos } from "./fotos.js";
 import { renderCamiones } from "./camiones.js";
 import { quitarDeEsteTelefono } from "./avisos.js";
@@ -153,7 +153,9 @@ function renderRegistrar(root) {
   const r = ui.reg;
   const falla = S.snap.fallas.find((f) => f.id === r.falla_id);
   const fase = r.cat === "operativo" ? 0 : r.fase;
-  let html = `<h2>Registrar paro</h2>
+  const enCurso = S.snap.paros.filter((p) => !p.hora_fin);
+  let html = `${enCurso.length ? `<h2>Paro${enCurso.length > 1 ? "s" : ""} en curso</h2>${enCurso.map((p) => paroCard(p)).join("")}` : ""}
+    <h2>Registrar paro</h2>
     <div class="card"><label class="step">1 · ¿Qué tipo de paro?</label>
       <div class="cats">${Object.entries(CATS).map(([k, c]) => `<button class="catbtn cat-${k} ${r.cat === k ? "on" : ""}" data-cat="${k}">${bigIcon(k)}<span>${c.nombre}</span></button>`).join("")}</div>
     </div>`;
@@ -172,7 +174,12 @@ function renderRegistrar(root) {
       <div class="chips wrap">${opts.map((o) => `<button class="chip ${r.detalle === o ? "on" : ""}" data-det="${o}">${o}</button>`).join("")}${falla.detalle_requerido ? "" : `<button class="chip ${!r.detalle ? "on" : ""}" data-det="">Sin especificar</button>`}</div></div>`;
   }
   if (falla) {
-    html += `<div class="card"><label class="step">Tiempo del paro</label>
+    html += `<div class="card">
+      <label>Comentario${falla.nombre === "Otra" ? " (explicá qué pasó)" : " (opcional)"}</label><textarea id="r_c" rows="2" placeholder="Qué pasó, quién lo atendió…">${esc(r.comentario)}</textarea>
+      <label>Fotos <span class="muted small">(opcional, hasta ${MAX_FOTOS})</span></label>
+      <div id="r_fotos">${miniaturasNuevas(r.fotos)}</div>
+      ${r.fotos.length < MAX_FOTOS ? botonesFoto("reg") : ""}
+      <details class="otra-hora" id="r_otra" ${r.hora_inicio ? "open" : ""}><summary>¿Empezó antes? Poner la hora</summary>
       <div class="grid2">
         <div><label>Fecha</label><input type="date" id="r_fi" value="${r.fecha_inicio}" max="${hoy()}"></div>
         <div><label>Termina el</label><input type="date" id="r_ff" value="${r.fecha_fin || r.fecha_inicio}"></div>
@@ -180,16 +187,13 @@ function renderRegistrar(root) {
         <div><label>Hora de fin</label><div class="row nowrap"><input type="time" id="r_hf" value="${r.hora_fin}"><button class="btn alt sm" data-now="r_hf">Ahora</button></div></div>
       </div>
       <div class="durbox" id="r_dur"></div>
-      <label>Comentario${falla.nombre === "Otra" ? " (explicá qué pasó)" : " (opcional)"}</label><textarea id="r_c" rows="2" placeholder="Qué se hizo, quién lo atendió…">${esc(r.comentario)}</textarea>
-      <label>Fotos <span class="muted small">(opcional, hasta ${MAX_FOTOS})</span></label>
-      <div id="r_fotos">${miniaturasNuevas(r.fotos)}</div>
-      ${r.fotos.length < MAX_FOTOS ? botonesFoto("reg") : ""}
-      <div style="height:12px"></div>
-      <button class="btn block" id="r_save">Guardar paro</button>
-      <p class="muted small" style="text-align:center">Si el paro sigue, dejá la hora de fin vacía y terminalo después desde "Paros".</p>
+      <p class="muted small">Si ya terminó, poné también la hora de fin.</p></details>
+      <button class="btn block big-btn" id="r_save">Registrar paro</button>
+      <p class="muted small" style="text-align:center" id="r_nota"></p>
     </div>`;
   }
   root.innerHTML = html;
+  bindParoActions(root); // botones del paro en curso (Paro terminado, fotos, WhatsApp)
 
   $$("[data-cat]", root).forEach((b) => (b.onclick = () => { ui.reg = { ...nuevoRegistro(), cat: b.dataset.cat, fecha_inicio: r.fecha_inicio }; render(); }));
   $$("[data-fase]", root).forEach((b) => (b.onclick = () => { r.fase = Number(b.dataset.fase); r.falla_id = null; r.detalle = ""; render(); }));
@@ -208,7 +212,9 @@ function renderRegistrar(root) {
     if (hi.value && hf.value && hf.value > hi.value && ff.value === sumarDias(fi.value, 1) && !ff.dataset.manual) ff.value = fi.value;
     Object.assign(r, { fecha_inicio: fi.value, fecha_fin: ff.value, hora_inicio: hi.value, hora_fin: hf.value, comentario: c.value });
     const m = calcMinutos(r.fecha_inicio, r.hora_inicio, r.fecha_fin, r.hora_fin);
-    $("#r_dur").innerHTML = !r.hora_inicio ? "" : !r.hora_fin ? `<span class="tag curso">En curso</span>` :
+    const nota = $("#r_nota");
+    if (nota) nota.innerHTML = r.hora_inicio ? "" : "Empieza a contar desde ahora. Cuando la planta arranque, tocá <b>Paro terminado</b>.";
+    $("#r_dur").innerHTML = !r.hora_inicio ? "" : !r.hora_fin ? `<span class="tag curso">Sigue en curso</span>` :
       m ? `Duración: <b>${dur(m)}</b>` : `<span class="err-txt">La hora de fin tiene que ser después de la de inicio</span>`;
   };
   fi.onchange = () => { if (!ff.dataset.manual) ff.value = fi.value; sync(); };
@@ -221,6 +227,8 @@ function renderRegistrar(root) {
   sync();
   $("#r_save").onclick = async () => {
     sync();
+    // Sin hora puesta, el paro empieza ahora mismo
+    if (!r.hora_inicio) Object.assign(r, { fecha_inicio: hoy(), hora_inicio: ahora(), fecha_fin: "", hora_fin: "" });
     const err = validar(falla, r);
     if (err) return toast(err, true);
     const pid = uuid();
@@ -229,10 +237,10 @@ function renderRegistrar(root) {
       fecha_fin: r.hora_fin ? r.fecha_fin || r.fecha_inicio : null, hora_fin: r.hora_fin || null, comentario: r.comentario.trim() || null,
     });
     for (const data of r.fotos) await act("foto_add", { foto_client_id: uuid(), paro_client_id: pid, data });
-    toast(r.hora_fin ? "Paro registrado" : "Paro en curso registrado");
-    ui.reg = nuevoRegistro(); ui.tab = "paros"; render(); window.scrollTo(0, 0);
+    toast(r.hora_fin ? "Paro registrado" : "Paro registrado, ya está contando");
+    ui.reg = nuevoRegistro(); ui.tab = "registrar"; render(); window.scrollTo(0, 0);
     const nuevo = S.snap.paros.find((x) => x.client_id === pid);
-    if (nuevo) ofrecerWhatsApp(nuevo);
+    if (nuevo) ofrecerWhatsApp("Paro registrado", nuevo.hora_fin ? `${msgParo(nuevo)} y reanudó operación a las ${hora12(nuevo.hora_fin)}` : msgParo(nuevo));
   };
 }
 
@@ -254,16 +262,17 @@ function validar(falla, r) {
 // ---------- lista de paros ----------
 export function paroCard(p, acciones = true) {
   const curso = !p.hora_fin;
-  const rango = curso ? `Desde ${p.hora_inicio}` : `${p.hora_inicio} – ${p.hora_fin}${p.fecha_fin && p.fecha_fin !== p.fecha_inicio ? ` (${p.fecha_fin.slice(8)}/${p.fecha_fin.slice(5, 7)})` : ""}`;
+  const rango = curso ? `Desde las ${hora12(p.hora_inicio)}` : `${p.hora_inicio} – ${p.hora_fin}${p.fecha_fin && p.fecha_fin !== p.fecha_inicio ? ` (${p.fecha_fin.slice(8)}/${p.fecha_fin.slice(5, 7)})` : ""}`;
   return `<div class="card paro cat-b-${p.categoria}">
     <div class="row"><div class="grow"><div class="name">${esc(p.falla)}${p.detalle ? ` · ${esc(p.detalle)}` : ""}</div>
       <div class="muted">${catTag(p.categoria)} ${faseTxt(p.fase)} · ${rango}</div></div>
-      <div class="mins">${curso ? `<span class="tag curso">En curso</span><div class="muted small">${dur(minutosEnCurso(p))}</div>` : dur(p.minutos)}</div></div>
+      <div class="mins">${curso ? `<span class="tag curso">En curso</span><div class="reloj" data-reloj="${p.fecha_inicio}|${p.hora_inicio}">${cronometro(p)}</div>` : dur(p.minutos)}</div></div>
     ${p.comentario ? `<div class="coment">${esc(p.comentario)}</div>` : ""}
+    ${curso && acciones && puedeEditar(p) ? `<button class="btn block big-btn fin-btn" data-fin="${p.client_id}">Paro terminado</button>` : ""}
     <div class="row foot"><span class="muted small grow">${esc(p.usuario || "")}${p.local ? ' <span class="tag local">Sin enviar</span>' : ""}</span>
       ${acciones && (p.fotos?.length || puedeEditar(p)) ? `<button class="btn alt sm" data-fotos="${p.client_id}">${icon("foto")}<span>${p.fotos?.length ? `Fotos (${p.fotos.length})` : "Foto"}</span></button>` : ""}
       ${acciones && !soloVer() ? `<button class="btn alt sm wa" data-wa="${p.client_id}" title="Avisar por WhatsApp">${icon("whatsapp")}<span>WhatsApp</span></button>` : ""}
-      ${acciones && puedeEditar(p) ? `${curso ? `<button class="btn sm" data-fin="${p.client_id}">Terminar ahora</button>` : ""}<button class="btn alt sm" data-edit="${p.client_id}">Editar</button><button class="btn alt sm danger-txt" data-del="${p.client_id}">Borrar</button>` : ""}
+      ${acciones && puedeEditar(p) ? `<button class="btn alt sm" data-edit="${p.client_id}">Editar</button><button class="btn alt sm danger-txt" data-del="${p.client_id}">Borrar</button>` : ""}
     </div></div>`;
 }
 
@@ -289,9 +298,13 @@ export function bindParoActions(root, after = () => render()) {
   const find = (cid) => S.snap.paros.find((p) => p.client_id === cid);
   $$("[data-fin]", root).forEach((b) => (b.onclick = async () => {
     const p = find(b.dataset.fin);
-    if (!confirm(`¿Terminar el paro "${p.falla}" a las ${ahora()}?`)) return;
-    await act("paro_update", { paro_client_id: p.client_id, changes: { fecha_fin: hoy(), hora_fin: ahora() } });
+    const h = ahora(), f = hoy();
+    if (!calcMinutos(p.fecha_inicio, p.hora_inicio, f, h)) return toast("El paro lleva menos de un minuto. Si se registró por error, borralo.", true);
+    if (!confirm(`¿La planta ya arrancó? Se guarda que reanudó a las ${hora12(h)}.`)) return;
+    await act("paro_update", { paro_client_id: p.client_id, changes: { fecha_fin: f, hora_fin: h } });
     toast("Paro terminado"); after();
+    const fin = find(p.client_id);
+    if (fin?.hora_fin) ofrecerWhatsApp("Paro terminado", msgReanuda(fin));
   }));
   $$("[data-del]", root).forEach((b) => (b.onclick = async () => {
     const p = find(b.dataset.del);
@@ -343,28 +356,36 @@ function editParo(p, after) {
 // ---------- aviso por WhatsApp ----------
 // Abre WhatsApp con el mensaje listo; la persona elige el grupo o contacto y toca Enviar.
 const dm = (f) => (f ? `${f.slice(8)}/${f.slice(5, 7)}` : "");
+const delDia = (f) => (f && f !== hoy() ? ` del ${dm(f)}` : "");
+// "Motor de banda en fallo" -> "motor de banda en fallo (Banda 3)"
+const que = (p) => (p.falla.length > 1 && p.falla[1] === p.falla[1].toLowerCase() ? p.falla[0].toLowerCase() + p.falla.slice(1) : p.falla) + (p.detalle ? ` (${p.detalle})` : "");
+const msgParo = (p) => `Planta de muestreo paró por ${que(p)} a las ${hora12(p.hora_inicio)}${delDia(p.fecha_inicio)}`;
+const msgReanuda = (p) => `Planta de muestreo reanuda operación a las ${hora12(p.hora_fin)}${delDia(p.fecha_fin || p.fecha_inicio)}`;
+// Mensaje corto: si el paro sigue, avisa que paró; si ya terminó, que la planta reanudó
 export function mensajeParo(p) {
-  const L = [`*Paro en planta de muestreo*`, `Tipo: ${CATS[p.categoria]?.nombre || p.categoria}${p.fase ? ` · Fase ${p.fase}` : ""}`,
-    `Falla: ${p.falla}${p.detalle ? ` (${p.detalle})` : ""}`, `Inicio: ${dm(p.fecha_inicio)} ${p.hora_inicio}`];
-  L.push(p.hora_fin ? `Fin: ${dm(p.fecha_fin || p.fecha_inicio)} ${p.hora_fin} · Duración: ${dur(p.minutos)}` : "Sigue en curso");
-  if (p.comentario) L.push(`Comentario: ${p.comentario}`);
-  if (p.fotos?.length) L.push(`Fotos: ${p.fotos.length} en la app`);
-  L.push(`Reportó: ${p.usuario || S.user.full_name}`);
-  return L.join("\n");
+  return p.hora_fin ? msgReanuda(p) : msgParo(p);
 }
 export function abrirWhatsApp(texto) {
   const url = "https://wa.me/?text=" + encodeURIComponent(texto);
   if (window.Capacitor?.isNativePlatform?.()) { location.href = url; return; }
   if (!window.open(url, "_blank")) location.href = url;
 }
-function ofrecerWhatsApp(p) {
-  const sheet = modal(`<h2>Paro guardado</h2>
-    <p>¿Querés avisar por WhatsApp? Se abre con el mensaje listo y elegís el grupo o la persona.</p>
-    <pre class="wa-prev">${esc(mensajeParo(p))}</pre>
+export function ofrecerWhatsApp(titulo, texto) {
+  const sheet = modal(`<h2>${esc(titulo)}</h2>
+    <p>¿Avisás por WhatsApp? Se abre con el mensaje listo y elegís el grupo o la persona.</p>
+    <pre class="wa-prev">${esc(texto)}</pre>
     <div class="row" style="margin-top:14px"><button class="btn alt grow" id="wa_no">Ahora no</button><button class="btn grow wa" id="wa_si">${icon("whatsapp")}<span>Enviar por WhatsApp</span></button></div>`);
   $("#wa_no", sheet).onclick = closeModal;
-  $("#wa_si", sheet).onclick = () => { closeModal(); abrirWhatsApp(mensajeParo(p)); };
+  $("#wa_si", sheet).onclick = () => { closeModal(); abrirWhatsApp(texto); };
 }
+
+// El contador de los paros en curso avanza cada segundo
+setInterval(() => {
+  $$("[data-reloj]").forEach((el) => {
+    const [fecha_inicio, hora_inicio] = el.dataset.reloj.split("|");
+    el.textContent = cronometro({ fecha_inicio, hora_inicio });
+  });
+}, 1000);
 
 const VIEWS = { registrar: renderRegistrar, paros: renderParos, camiones: renderCamiones, grafica: renderGrafica, ajustes: renderSettings };
 

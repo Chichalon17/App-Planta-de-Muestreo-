@@ -202,10 +202,11 @@ class SyncIn(BaseModel):
 @router.post("/sync")
 async def sync_post(body: SyncIn, request: Request, user=Depends(current_user), db=Depends(get_db)):
     nuevos: list[str] = []
-    results = await sync.apply_actions(db, user, [a.model_dump() for a in body.actions], nuevos)
-    if nuevos:
+    reanudados: list[str] = []
+    results = await sync.apply_actions(db, user, [a.model_dump() for a in body.actions], nuevos, reanudados)
+    if nuevos or reanudados:
         try:  # un aviso que falla nunca debe trabar el registro del paro
-            await avisos.avisar_paros(db, get_push_sender(request), user, nuevos, _origen(request))
+            await avisos.avisar_paros(db, get_push_sender(request), user, nuevos, _origen(request), reanudados)
         except Exception:  # noqa: BLE001
             import traceback
             traceback.print_exc()

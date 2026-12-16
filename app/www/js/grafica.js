@@ -3,8 +3,7 @@ import { S, http } from "./api.js";
 import { $, $$, CATS, bindParoActions, esc, faseTxt, paroCard, rerender, toast } from "./app.js";
 import { icon } from "./icons.js";
 import { recibeAvisos, renderAvisos } from "./avisos.js";
-import { hora12 } from "./camiones.js";
-import { dur, hoy, sumarDias } from "./tiempo.js";
+import { dur, hora12, hoy, sumarDias } from "./tiempo.js";
 
 const charts = [];
 const inicioMes = () => hoy().slice(0, 8) + "01";

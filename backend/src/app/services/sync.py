@@ -12,7 +12,7 @@ ACCIONES = ("paro_create", "paro_update", "paro_delete", "camion_create", "camio
 DIAS_SNAPSHOT = 62
 
 
-async def _apply(db, user, t, p, cid, nuevos):
+async def _apply(db, user, t, p, cid, nuevos, reanudados):
     if t == "paro_create":
         pcid = p.get("paro_client_id") or cid
         ya = await paros.get_paro(db, pcid) if pcid else None
@@ -21,7 +21,12 @@ async def _apply(db, user, t, p, cid, nuevos):
             nuevos.append(pcid)
         return {"server_id": server_id}
     if t == "paro_update":
-        await paros.update_paro(db, user, p.get("paro_client_id"), p.get("changes") or {}); return {}
+        pcid = p.get("paro_client_id")
+        antes = await paros.get_paro(db, pcid) if pcid else None
+        await paros.update_paro(db, user, pcid, p.get("changes") or {})
+        if antes and not antes.get("hora_fin") and (p.get("changes") or {}).get("hora_fin") and pcid not in nuevos:
+            reanudados.append(pcid)  # se terminó un paro que estaba en curso
+        return {}
     if t == "paro_delete":
         await paros.delete_paro(db, user, p.get("paro_client_id")); return {}
     if t == "camion_create":
@@ -37,9 +42,11 @@ async def _apply(db, user, t, p, cid, nuevos):
     raise AppError(422, f"Acción desconocida: {t}")
 
 
-async def apply_actions(db, user: dict, actions: list[dict], nuevos: list | None = None) -> list[dict]:
-    """nuevos: se llena con los paros que se crearon ahora (para avisar a supervisores y jefes)."""
+async def apply_actions(db, user: dict, actions: list[dict], nuevos: list | None = None,
+                        reanudados: list | None = None) -> list[dict]:
+    """nuevos: paros creados ahora; reanudados: paros en curso que se terminaron ahora (para avisar a supervisores y jefes)."""
     nuevos = [] if nuevos is None else nuevos
+    reanudados = [] if reanudados is None else reanudados
     results = []
     for a in actions:
         cid, t, p = a.get("client_id"), a.get("type"), a.get("payload") or {}
@@ -52,7 +59,7 @@ async def apply_actions(db, user: dict, actions: list[dict], nuevos: list | None
             res = {"client_id": cid, "status": "rejected", "message": f"Acción desconocida: {t}"}
         else:
             try:
-                res = {"client_id": cid, "status": "applied", "message": None, **(await _apply(db, user, t, p, cid, nuevos) or {})}
+                res = {"client_id": cid, "status": "applied", "message": None, **(await _apply(db, user, t, p, cid, nuevos, reanudados) or {})}
             except AppError as e:
                 res = {"client_id": cid, "status": "rejected", "message": e.message}
             except Exception as e:  # nunca bloquear la cola por una acción rota

@@ -235,3 +235,10 @@ input.big-num { font-size: 28px; font-weight: 800; text-align: center; letter-sp
 .card.avisos { border-color: #cfe3d8; background: #f3faf6; }
 .avisos-ic { display: inline-flex; width: 38px; height: 38px; border-radius: 50%; align-items: center; justify-content: center; background: var(--verde); color: #fff; margin-right: 10px; flex: none; }
 .avisos-ic .ic { width: 20px; height: 20px; }
+
+/* Paro en curso: contador y botón para terminarlo */
+.reloj { font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 800; color: #a35f00; margin-top: 4px; }
+.big-btn { padding: 16px; font-size: 18px; margin-top: 12px; }
+.fin-btn { background: var(--verde); }
+details.otra-hora { margin-top: 12px; border: 1px solid var(--borde); border-radius: 10px; padding: 8px 12px; }
+details.otra-hora summary { cursor: pointer; font-weight: 600; color: var(--verde); }
