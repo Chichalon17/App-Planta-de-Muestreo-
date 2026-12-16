@@ -67,15 +67,15 @@ Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/j
 
 ## Novedades (16-dic-2026)
 
-- **Camiones por turno**: pestaña "Turno". Al terminar cada turno (día o noche) se anota cuántos camiones se procesaron. La noche se anota con la fecha en que empezó. Un registro por fecha y turno.
+- **Camiones por día**: pestaña "Camiones". Al cerrar el día se anota la fecha, la hora en que paró la planta, cuántos camiones se procesaron y un comentario opcional (por ejemplo: "hoy la planta paró a las 10:30 p. m. con 120 camiones"). Un registro por fecha. En Gráficas salen los camiones por día, el promedio, el mejor día y los minutos de paro por camión; el Excel trae la hoja "Camiones".
 - **Roles supervisor y jefe**: solo ven las gráficas de paros y de camiones; no registran ni editan. Los trabajadores, encargados y el administrador registran.
 - **Fotos de los paros**: se toman con la cámara o se eligen de la galería al registrar, o después desde el botón "Foto" del paro. Se reducen en el teléfono (unos 150 a 300 KB) y se guardan en la base D1; hasta 6 por paro.
 - **Aviso por WhatsApp**: al guardar un paro se ofrece abrir WhatsApp con el mensaje listo (tipo, falla, hora, duración, comentario, quién reportó); la persona elige el grupo y toca Enviar. También hay un botón WhatsApp en cada paro.
-- La migración `0002_turnos_fotos_roles.sql` rehace la tabla `users` para aceptar los roles nuevos conservando a todos los usuarios con el mismo id, y crea `turnos` y `paro_fotos`.
+- La migración `0002_turnos_fotos_roles.sql` rehace la tabla `users` para aceptar los roles nuevos conservando a todos los usuarios con el mismo id, y crea `turnos` y `paro_fotos`. La tabla `turnos` quedó sin uso (vacía) cuando los camiones pasaron a contarse por día; no se borra.
 
 ## Aviso de cada paro (16-dic-2026)
 
 - Supervisores, jefes y el administrador pueden activar en la pestaña Gráficas un aviso que les llega al teléfono cada vez que se registra un paro (tipo, falla, hora y quién lo reportó).
 - Funciona con Web Push estándar, sin cuentas externas: en Android con Chrome (versión web), en el iPhone con la app agregada a la pantalla de inicio (iOS 16.4 o más nuevo) y en la PC. La llave con que el servidor firma los avisos se crea sola y se guarda en la tabla `ajustes`.
 - La APK no recibe estos avisos; para eso haría falta Firebase Cloud Messaging (un proyecto de Firebase propio).
-- Migración `0003_notificaciones.sql`: solo agrega las tablas `ajustes` y `push_suscripciones`.
+- Migración `0003_avisos_y_camiones_por_dia.sql`: solo agrega las tablas `ajustes`, `push_suscripciones` y `camiones_dia`. No toca las existentes.

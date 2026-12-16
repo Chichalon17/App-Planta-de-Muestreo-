@@ -10,7 +10,7 @@ from .deps import current_user, get_db, get_secret, require_roles
 from .errors import AppError, now_iso
 from .security import create_token, verify_password
 from .push_sender import get_push_sender
-from .services import avisos, fotos, paros, sync, turnos
+from .services import avisos, camiones, fotos, paros, sync
 from .services import users as users_svc
 
 router = APIRouter(prefix="/api")
@@ -176,10 +176,10 @@ async def paros_list(desde: Optional[str] = None, hasta: Optional[str] = None, _
     return await paros.list_paros(db, desde, hasta)
 
 
-# ---------- camiones por turno y fotos ----------
-@router.get("/turnos")
-async def turnos_list(desde: Optional[str] = None, hasta: Optional[str] = None, _=Depends(current_user), db=Depends(get_db)):
-    return await turnos.list_turnos(db, desde, hasta)
+# ---------- camiones por día y fotos ----------
+@router.get("/camiones")
+async def camiones_list(desde: Optional[str] = None, hasta: Optional[str] = None, _=Depends(current_user), db=Depends(get_db)):
+    return await camiones.list_dias(db, desde, hasta)
 
 
 @router.get("/fotos/{client_id}")

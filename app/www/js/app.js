@@ -5,7 +5,7 @@ import { renderSettings } from "./settings.js";
 import { icon } from "./icons.js";
 import { ahora, calcMinutos, dur, fechaLarga, hoy, minutosEnCurso, sumarDias } from "./tiempo.js";
 import { MAX_FOTOS, bindBotonesFoto, botonesFoto, miniaturasNuevas, verFotos } from "./fotos.js";
-import { renderTurno } from "./turno.js";
+import { renderCamiones } from "./camiones.js";
 import { quitarDeEsteTelefono } from "./avisos.js";
 
 // ---------- utilidades ----------
@@ -44,7 +44,7 @@ export function closeModal() { const m = $("#modal"); m.classList.add("hidden");
 const nuevoRegistro = () => ({ cat: null, fase: null, falla_id: null, detalle: "", fecha_inicio: hoy(), hora_inicio: "", fecha_fin: "", hora_fin: "", comentario: "", fotos: [] });
 const ui = { tab: null, reg: nuevoRegistro(), filtroCat: "" };
 
-const BASE = [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["turno", "camion", "Turno"], ["grafica", "grafica", "Gráfica"]];
+const BASE = [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["camiones", "camion", "Camiones"], ["grafica", "grafica", "Gráfica"]];
 const TABS = {
   trabajador: BASE,
   encargado: BASE,
@@ -366,7 +366,7 @@ function ofrecerWhatsApp(p) {
   $("#wa_si", sheet).onclick = () => { closeModal(); abrirWhatsApp(mensajeParo(p)); };
 }
 
-const VIEWS = { registrar: renderRegistrar, paros: renderParos, turno: renderTurno, grafica: renderGrafica, ajustes: renderSettings };
+const VIEWS = { registrar: renderRegistrar, paros: renderParos, camiones: renderCamiones, grafica: renderGrafica, ajustes: renderSettings };
 
 // ---------- arranque ----------
 let renderedSnap = null;

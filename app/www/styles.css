@@ -194,8 +194,8 @@ nav.tabs button.navout { display: none; }
 .card.paro { border-left: 5px solid var(--borde); }
 .cat-b-electrico { border-left-color: #F28C00 !important; } .cat-b-mecanico { border-left-color: #0B4D3B !important; } .cat-b-operativo { border-left-color: #3F6EA8 !important; }
 .paro .mins { font-weight: 800; font-size: 16px; text-align: right; white-space: nowrap; color: var(--verde); }
-.paro .coment { margin-top: 6px; font-size: 14px; color: var(--texto); background: var(--fondo); border-radius: 8px; padding: 6px 10px; }
-.paro .foot { margin-top: 8px; }
+.paro .coment, .turno .coment { margin-top: 6px; font-size: 14px; color: var(--texto); background: var(--fondo); border-radius: 8px; padding: 6px 10px; }
+.paro .foot, .turno .foot { margin-top: 8px; }
 .danger-txt { color: var(--rojo) !important; }
 h3.dia { display: flex; justify-content: space-between; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--verde); }
 h3.dia span:first-child::first-letter { text-transform: uppercase; }

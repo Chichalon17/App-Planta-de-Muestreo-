@@ -5,7 +5,7 @@ import { calcMinutos } from "./tiempo.js";
 
 export const S = {
   token: null, user: null,
-  snap: { fallas: [], cargos: [], paros: [], turnos: [], desde: null, snapshot_at: null },
+  snap: { fallas: [], cargos: [], paros: [], camiones: [], desde: null, snapshot_at: null },
   queue: [], online: navigator.onLine, syncing: false, lastError: null, listeners: new Set(),
 };
 
@@ -53,7 +53,7 @@ export async function boot() {
   S.token = saved.token || null;
   S.user = saved.user || null;
   S.snap = (await store.get("snap")) || S.snap;
-  S.snap.turnos ||= [];
+  S.snap.camiones ||= [];
   S.queue = (await store.get("queue")) || [];
   window.addEventListener("online", () => { S.online = true; emit(); trySync({ force: true }); });
   window.addEventListener("offline", () => { S.online = false; emit(); });
@@ -88,7 +88,7 @@ export async function logout() {
 export async function refresh() {
   const snap = await http("GET", "/api/sync/snapshot");
   lastRefresh = Date.now();
-  S.snap = { turnos: [], ...snap };
+  S.snap = { camiones: [], ...snap };
   for (const a of S.queue) applyLocal(a); // mantener visibles las acciones aún no enviadas
   await store.set("snap", S.snap);
   emit();
@@ -162,7 +162,7 @@ export async function fotoData(id) {
 
 function applyLocal(a) {
   const p = a.payload;
-  if (a.type.startsWith("turno_")) return applyTurno(a);
+  if (a.type.startsWith("camion_")) return applyCamion(a);
   if (a.type === "foto_add" || a.type === "foto_delete") {
     const id = p.foto_client_id;
     const par = a.type === "foto_add" ? S.snap.paros.find((x) => x.client_id === p.paro_client_id)
@@ -183,17 +183,17 @@ function applyLocal(a) {
   }
 }
 
-function applyTurno(a) {
-  const p = a.payload, T = (S.snap.turnos ||= []);
-  const idx = T.findIndex((x) => x.client_id === p.turno_client_id);
-  if (a.type === "turno_create" && idx < 0) {
-    const { turno_client_id, ...data } = p;
-    T.unshift({ id: null, client_id: turno_client_id, ...data, camiones: Number(data.camiones), user_id: S.user.id, usuario: S.user.full_name, local: true });
-  } else if (a.type === "turno_update" && idx >= 0) {
+function applyCamion(a) {
+  const p = a.payload, T = (S.snap.camiones ||= []);
+  const idx = T.findIndex((x) => x.client_id === p.camion_client_id);
+  if (a.type === "camion_create" && idx < 0) {
+    const { camion_client_id, ...data } = p;
+    T.unshift({ id: null, client_id: camion_client_id, ...data, camiones: Number(data.camiones), user_id: S.user.id, usuario: S.user.full_name, local: true });
+  } else if (a.type === "camion_update" && idx >= 0) {
     T[idx] = { ...T[idx], ...p.changes, local: true };
     if (p.changes.camiones != null) T[idx].camiones = Number(p.changes.camiones);
-  } else if (a.type === "turno_delete" && idx >= 0) {
+  } else if (a.type === "camion_delete" && idx >= 0) {
     T.splice(idx, 1);
   }
-  T.sort((x, y) => (y.fecha + y.turno).localeCompare(x.fecha + x.turno));
+  T.sort((x, y) => y.fecha.localeCompare(x.fecha));
 }

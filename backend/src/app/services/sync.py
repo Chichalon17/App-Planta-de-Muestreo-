@@ -5,9 +5,9 @@ import json
 from datetime import datetime, timedelta
 
 from ..errors import AppError, now_iso
-from . import fotos, paros, turnos
+from . import camiones, fotos, paros
 
-ACCIONES = ("paro_create", "paro_update", "paro_delete", "turno_create", "turno_update", "turno_delete",
+ACCIONES = ("paro_create", "paro_update", "paro_delete", "camion_create", "camion_update", "camion_delete",
             "foto_add", "foto_delete")  # el servicio revisa dueño o rol
 DIAS_SNAPSHOT = 62
 
@@ -24,12 +24,12 @@ async def _apply(db, user, t, p, cid, nuevos):
         await paros.update_paro(db, user, p.get("paro_client_id"), p.get("changes") or {}); return {}
     if t == "paro_delete":
         await paros.delete_paro(db, user, p.get("paro_client_id")); return {}
-    if t == "turno_create":
-        return {"server_id": await turnos.create_turno(db, user, p, p.get("turno_client_id") or cid)}
-    if t == "turno_update":
-        await turnos.update_turno(db, user, p.get("turno_client_id"), p.get("changes") or {}); return {}
-    if t == "turno_delete":
-        await turnos.delete_turno(db, user, p.get("turno_client_id")); return {}
+    if t == "camion_create":
+        return {"server_id": await camiones.create(db, user, p, p.get("camion_client_id") or cid)}
+    if t == "camion_update":
+        await camiones.update(db, user, p.get("camion_client_id"), p.get("changes") or {}); return {}
+    if t == "camion_delete":
+        await camiones.delete(db, user, p.get("camion_client_id")); return {}
     if t == "foto_add":
         return {"server_id": await fotos.add_foto(db, user, p, p.get("foto_client_id") or cid)}
     if t == "foto_delete":
@@ -69,7 +69,7 @@ async def snapshot(db, user: dict) -> dict:
         "fallas": await paros.list_fallas(db),
         "cargos": await db.fetch_all("SELECT * FROM cargos WHERE active = 1 ORDER BY name"),
         "paros": await paros.list_paros(db, desde=desde),
-        "turnos": await turnos.list_turnos(db, desde=desde),
+        "camiones": await camiones.list_dias(db, desde=desde),
         "desde": desde,
         "snapshot_at": now_iso(),
     }

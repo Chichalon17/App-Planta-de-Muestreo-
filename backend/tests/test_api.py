@@ -107,7 +107,7 @@ async def test_snapshot(client, h):
     assert len(s["cargos"]) == 7
 
 
-# ---------- diciembre: roles de solo ver, camiones por turno y fotos ----------
+# ---------- diciembre: roles de solo ver, camiones por día y fotos ----------
 FOTO = "data:image/jpeg;base64," + __import__("base64").b64encode(b"\xff\xd8\xff\xe0" + b"x" * 2000).decode()
 
 
@@ -126,33 +126,35 @@ async def test_supervisor_y_jefe_solo_ven(client, h, db):
     falla = (await client.get("/api/fallas", headers=hs)).json()[0]
     res = await _sync(client, hs, ("paro_create", {"paro_client_id": "p-sup", "falla_id": falla["id"], "detalle": "Banda 1",
                                                    "fecha_inicio": "2026-12-01", "hora_inicio": "08:00", "fecha_fin": "2026-12-01", "hora_fin": "08:30"}),
-                      ("turno_create", {"turno_client_id": "t-sup", "fecha": "2026-12-01", "turno": "dia", "camiones": 10}))
+                      ("camion_create", {"camion_client_id": "c-sup", "fecha": "2026-12-01", "hora_paro": "22:00", "camiones": 10}))
     assert [x["status"] for x in res] == ["rejected", "rejected"]
     assert "solo puede ver" in res[0]["message"]
     snap = (await client.get("/api/sync/snapshot", headers=hs)).json()
-    assert "turnos" in snap and "paros" in snap
+    assert "camiones" in snap and "paros" in snap
 
 
-async def test_camiones_por_turno(client, h):
+async def test_camiones_por_dia(client, h):
     res = await _sync(client, h["juan"],
-                      ("turno_create", {"turno_client_id": "t1", "fecha": "2026-12-10", "turno": "dia", "camiones": 42}),
-                      ("turno_create", {"turno_client_id": "t2", "fecha": "2026-12-10", "turno": "dia", "camiones": 5}),
-                      ("turno_create", {"turno_client_id": "t3", "fecha": "2026-12-10", "turno": "noche", "camiones": 30}),
-                      ("turno_create", {"turno_client_id": "t4", "fecha": "2026-12-10", "turno": "tarde", "camiones": 1}))
+                      ("camion_create", {"camion_client_id": "c1", "fecha": "2026-12-10", "hora_paro": "22:30", "camiones": 120}),
+                      ("camion_create", {"camion_client_id": "c2", "fecha": "2026-12-10", "hora_paro": "23:00", "camiones": 5}),
+                      ("camion_create", {"camion_client_id": "c3", "fecha": "2026-12-11", "hora_paro": "21:15", "camiones": 98}),
+                      ("camion_create", {"camion_client_id": "c4", "fecha": "2026-12-12", "camiones": 1}))
     assert [x["status"] for x in res] == ["applied", "rejected", "applied", "rejected"]
-    assert "Ya se registraron" in res[1]["message"]
+    assert "Ya se anotaron" in res[1]["message"] and "hora" in res[3]["message"]
     # Pedro no puede cambiar el de Juan; el encargado sí
-    res = await _sync(client, h["pedro"], ("turno_update", {"turno_client_id": "t1", "changes": {"camiones": 1}}))
+    res = await _sync(client, h["pedro"], ("camion_update", {"camion_client_id": "c1", "changes": {"camiones": 1}}))
     assert res[0]["status"] == "rejected"
-    res = await _sync(client, h["enc"], ("turno_update", {"turno_client_id": "t1", "changes": {"camiones": 44}}))
+    res = await _sync(client, h["enc"], ("camion_update", {"camion_client_id": "c1", "changes": {"camiones": 121, "hora_paro": "22:40"}}))
     assert res[0]["status"] == "applied"
-    ts = (await client.get("/api/turnos?desde=2026-12-01", headers=h["juan"])).json()
-    assert sorted((t["turno"], t["camiones"]) for t in ts) == [("dia", 44), ("noche", 30)]
-    res = await _sync(client, h["juan"], ("turno_delete", {"turno_client_id": "t3"}))
+    ds = (await client.get("/api/camiones?desde=2026-12-01", headers=h["juan"])).json()
+    assert [(d["fecha"], d["hora_paro"], d["camiones"]) for d in ds] == [("2026-12-11", "21:15", 98), ("2026-12-10", "22:40", 121)]
+    res = await _sync(client, h["juan"], ("camion_delete", {"camion_client_id": "c3"}))
     assert res[0]["status"] == "applied"
-    # Borrado, ya se puede volver a registrar ese turno
-    res = await _sync(client, h["juan"], ("turno_create", {"turno_client_id": "t5", "fecha": "2026-12-10", "turno": "noche", "camiones": 31}))
+    # Borrado, ya se puede volver a anotar ese día
+    res = await _sync(client, h["juan"], ("camion_create", {"camion_client_id": "c5", "fecha": "2026-12-11", "hora_paro": "21:20", "camiones": 99}))
     assert res[0]["status"] == "applied"
+    snap = (await client.get("/api/sync/snapshot", headers=h["juan"])).json()
+    assert "camiones" in snap
 
 
 async def test_fotos_de_paro(client, h):
