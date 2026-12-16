@@ -1,0 +1,26 @@
+# Prueba rápida del servidor publicado (no cambia nada): se corre a mano desde Actions.
+name: Probar servidor
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Salud, preflight CORS e inicio de sesión de prueba
+        run: |
+          U=https://paros-hemco-api.mineroshemco70.workers.dev
+          echo "== health"; curl -sS -m 30 -w "\nHTTP %{http_code} en %{time_total}s\n" $U/api/health
+          for O in https://localhost capacitor://localhost; do
+            echo "== preflight desde $O"
+            curl -sS -m 30 -o /dev/null -D - -X OPTIONS "$U/api/auth/login" \
+              -H "Origin: $O" -H "Access-Control-Request-Method: POST" \
+              -H "Access-Control-Request-Headers: content-type"
+          done
+          for i in 1 2 3; do
+            echo "== login con contraseña falsa ($i)"
+            curl -sS -m 60 -D - -w "\nHTTP %{http_code} en %{time_total}s\n" -X POST "$U/api/auth/login" \
+              -H "Origin: https://localhost" -H "Content-Type: application/json" \
+              --data '{"username":"usuario-de-prueba","password":"no-es-la-real"}'
+          done
