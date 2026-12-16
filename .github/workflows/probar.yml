@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Salud, preflight CORS e inicio de sesión de prueba
+        env:
+          AU: ${{ secrets.ADMIN_USER }}
+          AP: ${{ secrets.ADMIN_PASSWORD }}
         run: |
           U=https://paros-hemco-api.mineroshemco70.workers.dev
           echo "== health"; curl -sS -m 30 -w "\nHTTP %{http_code} en %{time_total}s\n" $U/api/health
@@ -18,9 +21,18 @@ jobs:
               -H "Origin: $O" -H "Access-Control-Request-Method: POST" \
               -H "Access-Control-Request-Headers: content-type"
           done
-          for i in 1 2 3; do
-            echo "== login con contraseña falsa ($i)"
-            curl -sS -m 60 -D - -w "\nHTTP %{http_code} en %{time_total}s\n" -X POST "$U/api/auth/login" \
-              -H "Origin: https://localhost" -H "Content-Type: application/json" \
-              --data '{"username":"usuario-de-prueba","password":"no-es-la-real"}'
+          echo "== login con usuario inexistente"
+          curl -sS -m 60 -w "\nHTTP %{http_code} en %{time_total}s\n" -X POST "$U/api/auth/login" \
+            -H "Origin: https://localhost" -H "Content-Type: application/json" \
+            --data '{"username":"usuario-de-prueba","password":"no-es-la-real"}'
+          BODY=$(python3 -c 'import json,os;print(json.dumps({"username":os.environ["AU"],"password":"clave-equivocada-123"}))')
+          echo "== login del admin con clave equivocada"
+          curl -sS -m 60 -D - -w "\nHTTP %{http_code} en %{time_total}s\n" -X POST "$U/api/auth/login" \
+            -H "Origin: https://localhost" -H "Content-Type: application/json" --data "$BODY"
+          BODY=$(python3 -c 'import json,os;print(json.dumps({"username":os.environ["AU"],"password":os.environ["AP"]}))')
+          for i in 1 2; do
+            echo "== login real del admin ($i) (solo se muestra el resultado, no la respuesta)"
+            curl -sS -m 60 -o /tmp/r.json -D - -w "\nHTTP %{http_code} en %{time_total}s\n" -X POST "$U/api/auth/login" \
+              -H "Origin: https://localhost" -H "Content-Type: application/json" --data "$BODY" | grep -iE "^HTTP|access-control|cf-ray|content-type"
+            python3 -c 'import json;d=json.load(open("/tmp/r.json"));print("token recibido:", bool(d.get("token")), "| detalle:", str(d.get("detail",""))[:200])' || head -c 600 /tmp/r.json
           done
