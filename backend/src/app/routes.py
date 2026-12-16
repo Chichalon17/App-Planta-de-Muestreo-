@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from .deps import current_user, get_db, get_secret, require_roles
 from .errors import AppError, now_iso
 from .security import create_token, verify_password
-from .services import paros, sync
+from .services import fotos, paros, sync, turnos
 from .services import users as users_svc
 
 router = APIRouter(prefix="/api")
@@ -62,14 +62,14 @@ class UserIn(BaseModel):
     username: str = Field(min_length=2)
     full_name: str = Field(min_length=2)
     password: str = Field(min_length=6)
-    role: Literal["admin", "encargado", "trabajador"]
+    role: Literal["admin", "encargado", "trabajador", "supervisor", "jefe"]
     cargo_id: Optional[int] = None
     cedula: Optional[str] = None
 
 
 class UserPatch(BaseModel):
     full_name: Optional[str] = None
-    role: Optional[Literal["admin", "encargado", "trabajador"]] = None
+    role: Optional[Literal["admin", "encargado", "trabajador", "supervisor", "jefe"]] = None
     active: Optional[int] = None
     cargo_id: Optional[int] = None  # 0 = quitar cargo
     cedula: Optional[str] = None    # "" = quitar cédula
@@ -173,6 +173,17 @@ async def fallas_update(fid: int, body: FallaPatch, _=Depends(ADMIN), db=Depends
 @router.get("/paros")
 async def paros_list(desde: Optional[str] = None, hasta: Optional[str] = None, _=Depends(current_user), db=Depends(get_db)):
     return await paros.list_paros(db, desde, hasta)
+
+
+# ---------- camiones por turno y fotos ----------
+@router.get("/turnos")
+async def turnos_list(desde: Optional[str] = None, hasta: Optional[str] = None, _=Depends(current_user), db=Depends(get_db)):
+    return await turnos.list_turnos(db, desde, hasta)
+
+
+@router.get("/fotos/{client_id}")
+async def foto_get(client_id: str, _=Depends(current_user), db=Depends(get_db)):
+    return await fotos.get_foto(db, client_id)
 
 
 # ---------- sincronización sin conexión ----------

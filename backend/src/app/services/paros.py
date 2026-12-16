@@ -14,6 +14,12 @@ DETALLES = {
 NICARAGUA = timezone(timedelta(hours=-6))  # sin horario de verano
 MAX_MINUTOS = 7 * 24 * 60
 STAFF = ("admin", "encargado")
+SOLO_VER = ("supervisor", "jefe")  # solo ven las gráficas de paros y camiones
+
+
+def puede_registrar(user: dict):
+    if user["role"] in SOLO_VER:
+        raise AppError(403, "Tu usuario solo puede ver las gráficas")
 
 
 # ---------- catálogo de fallas ----------
@@ -118,6 +124,7 @@ async def get_paro(db, client_id: str):
 
 
 async def create_paro(db, user: dict, data: dict, client_id: str) -> int:
+    puede_registrar(user)
     if not client_id:
         raise AppError(422, "Falta el identificador del paro")
     prev = await get_paro(db, client_id)
@@ -133,6 +140,7 @@ async def create_paro(db, user: dict, data: dict, client_id: str) -> int:
 
 
 async def _own_or_staff(db, user, client_id):
+    puede_registrar(user)
     p = await get_paro(db, client_id)
     if not p or p["deleted"]:
         raise AppError(404, "Ese paro no existe o fue borrado")
@@ -166,8 +174,19 @@ async def list_paros(db, desde=None, hasta=None, limit: int = 5000):
     if hasta:
         where.append("p.fecha_inicio <= ?"); params.append(hasta)
     params.append(int(limit))
-    return await db.fetch_all(
+    rows = await db.fetch_all(
         "SELECT p.id, p.client_id, p.falla_id, p.categoria, p.fase, p.falla, p.detalle, p.fecha_inicio, p.hora_inicio, "
         "p.fecha_fin, p.hora_fin, p.minutos, p.comentario, p.user_id, u.full_name AS usuario, p.created_at, p.updated_at "
         f"FROM paros p JOIN users u ON u.id = p.user_id WHERE {' AND '.join(where)} "
         "ORDER BY p.fecha_inicio DESC, p.hora_inicio DESC, p.id DESC LIMIT ?", params)
+    # Fotos de cada paro (solo su identificador; la imagen se pide aparte)
+    fotos: dict[str, list] = {}
+    if rows:
+        f_where = where[:]  # mismos filtros, sobre la tabla de paros
+        for r in await db.fetch_all(
+                "SELECT f.client_id, f.paro_client_id FROM paro_fotos f JOIN paros p ON p.client_id = f.paro_client_id "
+                f"WHERE f.deleted = 0 AND {' AND '.join(f_where)} ORDER BY f.id", params[:-1]):
+            fotos.setdefault(r["paro_client_id"], []).append(r["client_id"])
+    for r in rows:
+        r["fotos"] = fotos.get(r["client_id"], [])
+    return rows

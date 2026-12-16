@@ -9,7 +9,7 @@ const ICONS = { usuarios: "usuarios", cargos: "cargo", fallas: "falla" };
 const sec = (key, title, count, body) =>
   `<details class="acc" data-sec="${key}" ${openSecs.has(key) ? "open" : ""}><summary>${icon(ICONS[key])}${title}<span class="muted small">${count}</span></summary><div class="acc-body">${body}</div></details>`;
 
-const ROLES = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador" };
+const ROLES = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador", supervisor: "Supervisor (solo ve gráficas)", jefe: "Jefe (solo ve gráficas)" };
 
 export async function renderSettings(root) {
   root.innerHTML = `<h2>Ajustes</h2>

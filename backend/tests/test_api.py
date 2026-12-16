@@ -105,3 +105,71 @@ async def test_snapshot(client, h):
     s = (await client.get("/api/sync/snapshot", headers=h["juan"])).json()
     assert {"fallas", "cargos", "paros", "desde"} <= set(s)
     assert len(s["cargos"]) == 7
+
+
+# ---------- diciembre: roles de solo ver, camiones por turno y fotos ----------
+FOTO = "data:image/jpeg;base64," + __import__("base64").b64encode(b"\xff\xd8\xff\xe0" + b"x" * 2000).decode()
+
+
+async def _sync(client, hh, *actions):
+    r = await client.post("/api/sync", headers=hh, json={"actions": [
+        {"client_id": str(uuid.uuid4()), "type": t, "payload": p} for t, p in actions]})
+    assert r.status_code == 200, r.text
+    return r.json()["results"]
+
+
+async def test_supervisor_y_jefe_solo_ven(client, h, db):
+    for u, role in (("sup", "supervisor"), ("jefa", "jefe")):
+        r = await client.post("/api/users", headers=h["admin"], json={"username": u, "full_name": u.title(), "password": "clave123", "role": role})
+        assert r.status_code == 201, r.text
+    hs = await login(client, "sup", "clave123")
+    falla = (await client.get("/api/fallas", headers=hs)).json()[0]
+    res = await _sync(client, hs, ("paro_create", {"paro_client_id": "p-sup", "falla_id": falla["id"], "detalle": "Banda 1",
+                                                   "fecha_inicio": "2026-12-01", "hora_inicio": "08:00", "fecha_fin": "2026-12-01", "hora_fin": "08:30"}),
+                      ("turno_create", {"turno_client_id": "t-sup", "fecha": "2026-12-01", "turno": "dia", "camiones": 10}))
+    assert [x["status"] for x in res] == ["rejected", "rejected"]
+    assert "solo puede ver" in res[0]["message"]
+    snap = (await client.get("/api/sync/snapshot", headers=hs)).json()
+    assert "turnos" in snap and "paros" in snap
+
+
+async def test_camiones_por_turno(client, h):
+    res = await _sync(client, h["juan"],
+                      ("turno_create", {"turno_client_id": "t1", "fecha": "2026-12-10", "turno": "dia", "camiones": 42}),
+                      ("turno_create", {"turno_client_id": "t2", "fecha": "2026-12-10", "turno": "dia", "camiones": 5}),
+                      ("turno_create", {"turno_client_id": "t3", "fecha": "2026-12-10", "turno": "noche", "camiones": 30}),
+                      ("turno_create", {"turno_client_id": "t4", "fecha": "2026-12-10", "turno": "tarde", "camiones": 1}))
+    assert [x["status"] for x in res] == ["applied", "rejected", "applied", "rejected"]
+    assert "Ya se registraron" in res[1]["message"]
+    # Pedro no puede cambiar el de Juan; el encargado sí
+    res = await _sync(client, h["pedro"], ("turno_update", {"turno_client_id": "t1", "changes": {"camiones": 1}}))
+    assert res[0]["status"] == "rejected"
+    res = await _sync(client, h["enc"], ("turno_update", {"turno_client_id": "t1", "changes": {"camiones": 44}}))
+    assert res[0]["status"] == "applied"
+    ts = (await client.get("/api/turnos?desde=2026-12-01", headers=h["juan"])).json()
+    assert sorted((t["turno"], t["camiones"]) for t in ts) == [("dia", 44), ("noche", 30)]
+    res = await _sync(client, h["juan"], ("turno_delete", {"turno_client_id": "t3"}))
+    assert res[0]["status"] == "applied"
+    # Borrado, ya se puede volver a registrar ese turno
+    res = await _sync(client, h["juan"], ("turno_create", {"turno_client_id": "t5", "fecha": "2026-12-10", "turno": "noche", "camiones": 31}))
+    assert res[0]["status"] == "applied"
+
+
+async def test_fotos_de_paro(client, h):
+    falla = (await client.get("/api/fallas", headers=h["juan"])).json()[0]
+    res = await _sync(client, h["juan"],
+                      ("paro_create", {"paro_client_id": "p-foto", "falla_id": falla["id"], "detalle": "Banda 2",
+                                       "fecha_inicio": "2026-12-10", "hora_inicio": "08:00"}),
+                      ("foto_add", {"foto_client_id": "f1", "paro_client_id": "p-foto", "data": FOTO}),
+                      ("foto_add", {"foto_client_id": "f2", "paro_client_id": "p-foto", "data": "no-es-imagen"}),
+                      ("foto_add", {"foto_client_id": "f3", "paro_client_id": "no-existe", "data": FOTO}))
+    assert [x["status"] for x in res] == ["applied", "applied", "rejected", "rejected"]
+    paros_ = (await client.get("/api/paros?desde=2026-12-01", headers=h["juan"])).json()
+    assert next(p for p in paros_ if p["client_id"] == "p-foto")["fotos"] == ["f1"]
+    r = await client.get("/api/fotos/f1", headers=h["pedro"])
+    assert r.status_code == 200 and r.json()["data"] == FOTO
+    res = await _sync(client, h["pedro"], ("foto_delete", {"foto_client_id": "f1"}))
+    assert res[0]["status"] == "rejected"
+    res = await _sync(client, h["juan"], ("foto_delete", {"foto_client_id": "f1"}))
+    assert res[0]["status"] == "applied"
+    assert (await client.get("/api/fotos/f1", headers=h["juan"])).status_code == 404

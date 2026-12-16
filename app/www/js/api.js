@@ -5,7 +5,7 @@ import { calcMinutos } from "./tiempo.js";
 
 export const S = {
   token: null, user: null,
-  snap: { fallas: [], cargos: [], paros: [], desde: null, snapshot_at: null },
+  snap: { fallas: [], cargos: [], paros: [], turnos: [], desde: null, snapshot_at: null },
   queue: [], online: navigator.onLine, syncing: false, lastError: null, listeners: new Set(),
 };
 
@@ -53,6 +53,7 @@ export async function boot() {
   S.token = saved.token || null;
   S.user = saved.user || null;
   S.snap = (await store.get("snap")) || S.snap;
+  S.snap.turnos ||= [];
   S.queue = (await store.get("queue")) || [];
   window.addEventListener("online", () => { S.online = true; emit(); trySync({ force: true }); });
   window.addEventListener("offline", () => { S.online = false; emit(); });
@@ -87,7 +88,7 @@ export async function logout() {
 export async function refresh() {
   const snap = await http("GET", "/api/sync/snapshot");
   lastRefresh = Date.now();
-  S.snap = snap;
+  S.snap = { turnos: [], ...snap };
   for (const a of S.queue) applyLocal(a); // mantener visibles las acciones aún no enviadas
   await store.set("snap", S.snap);
   emit();
@@ -113,7 +114,14 @@ export async function trySync({ force = false, maxAge = AUTO_SYNC_MS - 15_000 } 
   const rejected = [];
   try {
     while (S.queue.length) {
-      const batch = S.queue.slice(0, 25);
+      // Lotes de hasta 25 acciones y ~1,5 MB (las fotos pesan)
+      const batch = [];
+      let peso = 0;
+      for (const a of S.queue) {
+        const n = JSON.stringify(a).length;
+        if (batch.length && (batch.length >= 25 || peso + n > 1_500_000)) break;
+        batch.push(a); peso += n;
+      }
       const { results } = await http("POST", "/api/sync", { actions: batch });
       const done = new Set(results.map((r) => r.client_id));
       results.filter((r) => r.status === "rejected").forEach((r) => rejected.push(r.message));
@@ -140,15 +148,52 @@ function fill(p) {
   return p;
 }
 
+// Fotos: las ya vistas quedan en memoria; las que no se han enviado salen de la cola
+const fotoCache = new Map();
+export async function fotoData(id) {
+  const q = S.queue.find((a) => a.type === "foto_add" && a.payload.foto_client_id === id);
+  if (q) return q.payload.data;
+  if (fotoCache.has(id)) return fotoCache.get(id);
+  const f = await http("GET", `/api/fotos/${encodeURIComponent(id)}`);
+  if (fotoCache.size > 60) fotoCache.delete(fotoCache.keys().next().value);
+  fotoCache.set(id, f.data);
+  return f.data;
+}
+
 function applyLocal(a) {
   const p = a.payload;
+  if (a.type.startsWith("turno_")) return applyTurno(a);
+  if (a.type === "foto_add" || a.type === "foto_delete") {
+    const id = p.foto_client_id;
+    const par = a.type === "foto_add" ? S.snap.paros.find((x) => x.client_id === p.paro_client_id)
+      : S.snap.paros.find((x) => (x.fotos || []).includes(id));
+    if (!par) return;
+    par.fotos = (par.fotos || []).filter((f) => f !== id);
+    if (a.type === "foto_add") par.fotos.push(id);
+    return;
+  }
   const idx = S.snap.paros.findIndex((x) => x.client_id === p.paro_client_id);
   if (a.type === "paro_create" && idx < 0) {
     const { paro_client_id, ...data } = p;
-    S.snap.paros.unshift(fill({ id: null, client_id: paro_client_id, ...data, user_id: S.user.id, usuario: S.user.full_name, local: true }));
+    S.snap.paros.unshift(fill({ id: null, client_id: paro_client_id, ...data, fotos: [], user_id: S.user.id, usuario: S.user.full_name, local: true }));
   } else if (a.type === "paro_update" && idx >= 0) {
     S.snap.paros[idx] = fill({ ...S.snap.paros[idx], ...p.changes, local: true });
   } else if (a.type === "paro_delete" && idx >= 0) {
     S.snap.paros.splice(idx, 1);
   }
+}
+
+function applyTurno(a) {
+  const p = a.payload, T = (S.snap.turnos ||= []);
+  const idx = T.findIndex((x) => x.client_id === p.turno_client_id);
+  if (a.type === "turno_create" && idx < 0) {
+    const { turno_client_id, ...data } = p;
+    T.unshift({ id: null, client_id: turno_client_id, ...data, camiones: Number(data.camiones), user_id: S.user.id, usuario: S.user.full_name, local: true });
+  } else if (a.type === "turno_update" && idx >= 0) {
+    T[idx] = { ...T[idx], ...p.changes, local: true };
+    if (p.changes.camiones != null) T[idx].camiones = Number(p.changes.camiones);
+  } else if (a.type === "turno_delete" && idx >= 0) {
+    T.splice(idx, 1);
+  }
+  T.sort((x, y) => (y.fecha + y.turno).localeCompare(x.fecha + x.turno));
 }

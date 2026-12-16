@@ -64,3 +64,11 @@ cd ../app && npm install && npm run vendor && python -m http.server -d www 5173
 ```
 
 Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/js/config.js` a `http://localhost:8000`.
+
+## Novedades (16-dic-2026)
+
+- **Camiones por turno**: pestaña "Turno". Al terminar cada turno (día o noche) se anota cuántos camiones se procesaron. La noche se anota con la fecha en que empezó. Un registro por fecha y turno.
+- **Roles supervisor y jefe**: solo ven las gráficas de paros y de camiones; no registran ni editan. Los trabajadores, encargados y el administrador registran.
+- **Fotos de los paros**: se toman con la cámara o se eligen de la galería al registrar, o después desde el botón "Foto" del paro. Se reducen en el teléfono (unos 150 a 300 KB) y se guardan en la base D1; hasta 6 por paro.
+- **Aviso por WhatsApp**: al guardar un paro se ofrece abrir WhatsApp con el mensaje listo (tipo, falla, hora, duración, comentario, quién reportó); la persona elige el grupo y toca Enviar. También hay un botón WhatsApp en cada paro.
+- La migración `0002_turnos_fotos_roles.sql` rehace la tabla `users` para aceptar los roles nuevos conservando a todos los usuarios con el mismo id, y crea `turnos` y `paro_fotos`.

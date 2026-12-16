@@ -4,6 +4,8 @@ import { renderGrafica } from "./grafica.js";
 import { renderSettings } from "./settings.js";
 import { icon } from "./icons.js";
 import { ahora, calcMinutos, dur, fechaLarga, hoy, minutosEnCurso, sumarDias } from "./tiempo.js";
+import { MAX_FOTOS, bindBotonesFoto, botonesFoto, miniaturasNuevas, verFotos } from "./fotos.js";
+import { renderTurno } from "./turno.js";
 
 // ---------- utilidades ----------
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -38,20 +40,25 @@ export function modal(html) {
 export function closeModal() { const m = $("#modal"); m.classList.add("hidden"); m.innerHTML = ""; }
 
 // ---------- estado de la interfaz ----------
-const nuevoRegistro = () => ({ cat: null, fase: null, falla_id: null, detalle: "", fecha_inicio: hoy(), hora_inicio: "", fecha_fin: "", hora_fin: "", comentario: "" });
+const nuevoRegistro = () => ({ cat: null, fase: null, falla_id: null, detalle: "", fecha_inicio: hoy(), hora_inicio: "", fecha_fin: "", hora_fin: "", comentario: "", fotos: [] });
 const ui = { tab: null, reg: nuevoRegistro(), filtroCat: "" };
 
+const BASE = [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["turno", "camion", "Turno"], ["grafica", "grafica", "Gráfica"]];
 const TABS = {
-  trabajador: [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["grafica", "grafica", "Gráfica"]],
-  encargado: [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["grafica", "grafica", "Gráfica"]],
-  admin: [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["grafica", "grafica", "Gráfica"], ["ajustes", "ajustes", "Ajustes"]],
+  trabajador: BASE,
+  encargado: BASE,
+  admin: [...BASE, ["ajustes", "ajustes", "Ajustes"]],
+  // Supervisor y jefe solo ven las gráficas de paros y de camiones
+  supervisor: [["grafica", "grafica", "Gráficas"]],
+  jefe: [["grafica", "grafica", "Gráficas"]],
 };
-const ROL = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador" };
+export const ROL = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador", supervisor: "Supervisor", jefe: "Jefe" };
+export const soloVer = () => ["supervisor", "jefe"].includes(S.user?.role);
 
 const enCurso = () => S.snap.paros.filter((p) => !p.hora_fin);
 const navBadges = () => ({ paros: enCurso().length });
 const syncText = () => (S.syncing ? "Sincronizando…" : !S.online ? `Sin conexión${S.queue.length ? ` · ${S.queue.length} por enviar` : ""}` : S.queue.length ? `${S.queue.length} por enviar` : "Sincronizado");
-export const puedeEditar = (p) => ["admin", "encargado"].includes(S.user.role) || p.user_id === S.user.id;
+export const puedeEditar = (p) => !soloVer() && (["admin", "encargado"].includes(S.user.role) || p.user_id === S.user.id);
 
 function updateChrome() {
   const b = $("#syncBtn");
@@ -169,6 +176,9 @@ function renderRegistrar(root) {
       </div>
       <div class="durbox" id="r_dur"></div>
       <label>Comentario${falla.nombre === "Otra" ? " (explicá qué pasó)" : " (opcional)"}</label><textarea id="r_c" rows="2" placeholder="Qué se hizo, quién lo atendió…">${esc(r.comentario)}</textarea>
+      <label>Fotos <span class="muted small">(opcional, hasta ${MAX_FOTOS})</span></label>
+      <div id="r_fotos">${miniaturasNuevas(r.fotos)}</div>
+      ${r.fotos.length < MAX_FOTOS ? botonesFoto("reg") : ""}
       <div style="height:12px"></div>
       <button class="btn block" id="r_save">Guardar paro</button>
       <p class="muted small" style="text-align:center">Si el paro sigue, dejá la hora de fin vacía y terminalo después desde "Paros".</p>
@@ -200,18 +210,24 @@ function renderRegistrar(root) {
   ff.onchange = () => { ff.dataset.manual = "1"; sync(); };
   [hi, hf].forEach((x) => (x.onchange = x.oninput = sync));
   c.oninput = sync;
+  bindBotonesFoto(root, "reg", (d) => { sync(); r.fotos.push(d); render(); $("#r_save")?.scrollIntoView({ block: "center" }); });
+  $$("[data-fq]", root).forEach((b) => (b.onclick = () => { sync(); r.fotos.splice(Number(b.dataset.fq), 1); render(); }));
   $$("[data-now]", root).forEach((b) => (b.onclick = () => { const el = $("#" + b.dataset.now); el.value = ahora(); if (b.dataset.now === "r_hf" && fi.value !== hoy() && !ff.dataset.manual) ff.value = hoy(); sync(); }));
   sync();
   $("#r_save").onclick = async () => {
     sync();
     const err = validar(falla, r);
     if (err) return toast(err, true);
+    const pid = uuid();
     await act("paro_create", {
-      paro_client_id: uuid(), falla_id: falla.id, detalle: r.detalle || null, fecha_inicio: r.fecha_inicio, hora_inicio: r.hora_inicio,
+      paro_client_id: pid, falla_id: falla.id, detalle: r.detalle || null, fecha_inicio: r.fecha_inicio, hora_inicio: r.hora_inicio,
       fecha_fin: r.hora_fin ? r.fecha_fin || r.fecha_inicio : null, hora_fin: r.hora_fin || null, comentario: r.comentario.trim() || null,
     });
+    for (const data of r.fotos) await act("foto_add", { foto_client_id: uuid(), paro_client_id: pid, data });
     toast(r.hora_fin ? "Paro registrado" : "Paro en curso registrado");
     ui.reg = nuevoRegistro(); ui.tab = "paros"; render(); window.scrollTo(0, 0);
+    const nuevo = S.snap.paros.find((x) => x.client_id === pid);
+    if (nuevo) ofrecerWhatsApp(nuevo);
   };
 }
 
@@ -240,6 +256,8 @@ export function paroCard(p, acciones = true) {
       <div class="mins">${curso ? `<span class="tag curso">En curso</span><div class="muted small">${dur(minutosEnCurso(p))}</div>` : dur(p.minutos)}</div></div>
     ${p.comentario ? `<div class="coment">${esc(p.comentario)}</div>` : ""}
     <div class="row foot"><span class="muted small grow">${esc(p.usuario || "")}${p.local ? ' <span class="tag local">Sin enviar</span>' : ""}</span>
+      ${acciones && (p.fotos?.length || puedeEditar(p)) ? `<button class="btn alt sm" data-fotos="${p.client_id}">${icon("foto")}<span>${p.fotos?.length ? `Fotos (${p.fotos.length})` : "Foto"}</span></button>` : ""}
+      ${acciones && !soloVer() ? `<button class="btn alt sm wa" data-wa="${p.client_id}" title="Avisar por WhatsApp">${icon("whatsapp")}<span>WhatsApp</span></button>` : ""}
       ${acciones && puedeEditar(p) ? `${curso ? `<button class="btn sm" data-fin="${p.client_id}">Terminar ahora</button>` : ""}<button class="btn alt sm" data-edit="${p.client_id}">Editar</button><button class="btn alt sm danger-txt" data-del="${p.client_id}">Borrar</button>` : ""}
     </div></div>`;
 }
@@ -277,6 +295,8 @@ export function bindParoActions(root, after = () => render()) {
     toast("Paro borrado"); after();
   }));
   $$("[data-edit]", root).forEach((b) => (b.onclick = () => editParo(find(b.dataset.edit), after)));
+  $$("[data-fotos]", root).forEach((b) => (b.onclick = () => verFotos(find(b.dataset.fotos), after)));
+  $$("[data-wa]", root).forEach((b) => (b.onclick = () => abrirWhatsApp(mensajeParo(find(b.dataset.wa)))));
 }
 
 function editParo(p, after) {
@@ -315,7 +335,33 @@ function editParo(p, after) {
   };
 }
 
-const VIEWS = { registrar: renderRegistrar, paros: renderParos, grafica: renderGrafica, ajustes: renderSettings };
+// ---------- aviso por WhatsApp ----------
+// Abre WhatsApp con el mensaje listo; la persona elige el grupo o contacto y toca Enviar.
+const dm = (f) => (f ? `${f.slice(8)}/${f.slice(5, 7)}` : "");
+export function mensajeParo(p) {
+  const L = [`*Paro en planta de muestreo*`, `Tipo: ${CATS[p.categoria]?.nombre || p.categoria}${p.fase ? ` · Fase ${p.fase}` : ""}`,
+    `Falla: ${p.falla}${p.detalle ? ` (${p.detalle})` : ""}`, `Inicio: ${dm(p.fecha_inicio)} ${p.hora_inicio}`];
+  L.push(p.hora_fin ? `Fin: ${dm(p.fecha_fin || p.fecha_inicio)} ${p.hora_fin} · Duración: ${dur(p.minutos)}` : "Sigue en curso");
+  if (p.comentario) L.push(`Comentario: ${p.comentario}`);
+  if (p.fotos?.length) L.push(`Fotos: ${p.fotos.length} en la app`);
+  L.push(`Reportó: ${p.usuario || S.user.full_name}`);
+  return L.join("\n");
+}
+export function abrirWhatsApp(texto) {
+  const url = "https://wa.me/?text=" + encodeURIComponent(texto);
+  if (window.Capacitor?.isNativePlatform?.()) { location.href = url; return; }
+  if (!window.open(url, "_blank")) location.href = url;
+}
+function ofrecerWhatsApp(p) {
+  const sheet = modal(`<h2>Paro guardado</h2>
+    <p>¿Querés avisar por WhatsApp? Se abre con el mensaje listo y elegís el grupo o la persona.</p>
+    <pre class="wa-prev">${esc(mensajeParo(p))}</pre>
+    <div class="row" style="margin-top:14px"><button class="btn alt grow" id="wa_no">Ahora no</button><button class="btn grow wa" id="wa_si">${icon("whatsapp")}<span>Enviar por WhatsApp</span></button></div>`);
+  $("#wa_no", sheet).onclick = closeModal;
+  $("#wa_si", sheet).onclick = () => { closeModal(); abrirWhatsApp(mensajeParo(p)); };
+}
+
+const VIEWS = { registrar: renderRegistrar, paros: renderParos, turno: renderTurno, grafica: renderGrafica, ajustes: renderSettings };
 
 // ---------- arranque ----------
 let renderedSnap = null;
