@@ -80,7 +80,8 @@ jobs:
           printf '%s' "$JWT_SECRET" | npx -y wrangler@latest secret put JWT_SECRET
           URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           echo "api_url=$URL" >> $GITHUB_OUTPUT
-          curl -fsS "$URL/api/health"
+          # Recién publicado, workers.dev puede tardar unos segundos en responder
+          for i in $(seq 1 12); do curl -fsS "$URL/api/health" && exit 0; sleep 10; done; exit 1
 
   web:
     # App web (PWA) en GitHub Pages: https://<usuario>.github.io/<repositorio>/ (iPhone desde Safari)
@@ -105,6 +106,8 @@ jobs:
         with: { path: app/www }
       - id: pages
         uses: actions/deploy-pages@v4
+        # Si Pages no está activado en el repositorio, no se marca como error (la APK sigue igual)
+        continue-on-error: true
 
   apk:
     needs: servidor
@@ -143,24 +146,35 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          # Si el servidor de descargas de Android está saturado, se reintenta
+          for i in 1 2 3; do ./gradlew assembleDebug --no-daemon && break; [ $i = 3 ] && exit 1; sleep 60; done
           cp app/build/outputs/apk/debug/app-debug.apk ../../Paros-HEMCO.apk
       - name: Firmar con la llave fija (las actualizaciones se instalan encima)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # La llave fija se recalcula siempre igual desde JWT_SECRET (no cambies ese secreto,
+          # o la próxima APK tendrá otra firma y habrá que desinstalar una vez).
+          FIRMA_SEMILLA: ${{ secrets.JWT_SECRET }}
         run: |
-          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
-            echo "::warning::Faltan ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD: la APK queda con firma temporal y no se podrá actualizar encima"
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > /tmp/hemco.jks
+            "$BT/apksigner" sign --ks /tmp/hemco.jks --ks-key-alias hemco --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+              --out Paros-HEMCO-firmada.apk Paros-HEMCO.apk
+            rm -f /tmp/hemco.jks
+          elif [ ${#FIRMA_SEMILLA} -ge 20 ]; then
+            python3 -m pip install -q pycryptodome==4.8.0 cryptography==50.0.1
+            python3 app/firma/firma_fija.py /tmp/firma
+            "$BT/apksigner" sign --key /tmp/firma/llave.pk8 --cert /tmp/firma/certificado.der \
+              --out Paros-HEMCO-firmada.apk Paros-HEMCO.apk
+            rm -rf /tmp/firma
+          else
+            echo "::warning::Falta JWT_SECRET: la APK queda con firma temporal y no se podrá actualizar encima"
             exit 0
           fi
-          echo "$KS_B64" | base64 -d > /tmp/hemco.jks
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          "$BT/apksigner" sign --ks /tmp/hemco.jks --ks-key-alias hemco --ks-pass env:KS_PASS --key-pass env:KS_PASS \
-            --out Paros-HEMCO-firmada.apk Paros-HEMCO.apk
           "$BT/apksigner" verify --print-certs Paros-HEMCO-firmada.apk | head -3
           mv Paros-HEMCO-firmada.apk Paros-HEMCO.apk
-          rm -f /tmp/hemco.jks
       - name: Subir APK a Releases
         env:
           GH_TOKEN: ${{ github.token }}

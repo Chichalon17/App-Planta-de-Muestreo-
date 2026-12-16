@@ -38,7 +38,7 @@ Cada tipo y fase tiene además **"Otra"**, que pide explicar en el comentario.
    - `CLOUDFLARE_ACCOUNT_ID`: el **mismo Account ID** del inventario.
    - `JWT_SECRET`: un texto largo y secreto nuevo (mínimo 20 letras y números al azar).
    - `ADMIN_USER` y `ADMIN_PASSWORD`: tu usuario y contraseña de administrador para esta app (mínimo 6 caracteres).
-   - Opcional: `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, los mismos del inventario, para que la APK se pueda actualizar encima sin desinstalar.
+   - La APK se firma siempre con la misma llave, que se calcula desde `JWT_SECRET` (`app/firma/firma_fija.py`). Así cada versión nueva se instala encima sin desinstalar. **No cambies `JWT_SECRET`**: si lo cambias, la siguiente APK tendrá otra firma y habrá que desinstalar una vez. (Si algún día pones `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, se usa esa llave en su lugar.)
 3. **Settings → Pages → Source: GitHub Actions**.
 4. **Actions → Publicar → Run workflow**. Al terminar:
    - Se crea la base `paros-hemco` (solo la primera vez) con sus tablas y el catálogo de fallas.
