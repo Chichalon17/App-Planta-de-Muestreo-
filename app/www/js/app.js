@@ -6,6 +6,7 @@ import { icon } from "./icons.js";
 import { ahora, calcMinutos, dur, fechaLarga, hoy, minutosEnCurso, sumarDias } from "./tiempo.js";
 import { MAX_FOTOS, bindBotonesFoto, botonesFoto, miniaturasNuevas, verFotos } from "./fotos.js";
 import { renderTurno } from "./turno.js";
+import { quitarDeEsteTelefono } from "./avisos.js";
 
 // ---------- utilidades ----------
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -101,7 +102,11 @@ function render() {
   $$("nav.tabs button[data-tab]").forEach((b) => (b.onclick = () => { ui.tab = b.dataset.tab; render(); window.scrollTo(0, 0); trySync({ maxAge: 60_000 }); }));
   $("#syncBtn").onclick = () => trySync({ force: true });
   $("#navHide").onclick = () => $("#menuBtn").click();
-  const doLogout = async () => { if (!confirm("¿Cerrar sesión?")) return; if (await logout()) { ui.reg = nuevoRegistro(); render(); } };
+  const doLogout = async () => {
+    if (!confirm("¿Cerrar sesión?")) return;
+    await quitarDeEsteTelefono();
+    if (await logout()) { ui.reg = nuevoRegistro(); render(); }
+  };
   $("#logoutBtn").onclick = doLogout;
   $("#navOut").onclick = doLogout;
   $("#menuBtn").onclick = () => {

@@ -2,6 +2,7 @@
 import { S, http } from "./api.js";
 import { $, $$, CATS, bindParoActions, esc, faseTxt, paroCard, rerender, toast } from "./app.js";
 import { icon } from "./icons.js";
+import { recibeAvisos, renderAvisos } from "./avisos.js";
 import { dur, hoy, sumarDias } from "./tiempo.js";
 
 const charts = [];
@@ -40,6 +41,7 @@ const sumBy = (rows, key) => rows.reduce((o, p) => { const k = key(p); o[k] = (o
 
 export async function renderGrafica(root) {
   root.innerHTML = `<h2>Gráficas de paros y camiones</h2>
+    ${recibeAvisos() ? '<div id="avisos"></div>' : ""}
     <div class="card">
       <div class="chips">${Object.entries(RANGOS).map(([k, [t]]) => `<button class="chip ${gf.rango === k ? "on" : ""}" data-r="${k}">${t}</button>`).join("")}</div>
       <div class="grid2">
@@ -58,6 +60,7 @@ export async function renderGrafica(root) {
     renderGrafica(root);
   };
   charts.splice(0).forEach((c) => c.destroy());
+  renderAvisos($("#avisos", root));
 
   const [{ paros: todos, aviso }, turnos] = await Promise.all([cargar(), cargarTurnos()]);
   const camiones = turnos.reduce((s, t) => s + (Number(t.camiones) || 0), 0);

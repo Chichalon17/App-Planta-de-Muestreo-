@@ -9,11 +9,12 @@ from .errors import AppError
 from .routes import router
 
 
-def create_app(db=None, secret: str | None = None) -> FastAPI:
+def create_app(db=None, secret: str | None = None, push_sender=None) -> FastAPI:
     """db/secret: se pasan en pruebas o servidor local; en Cloudflare salen del entorno del Worker."""
     app = FastAPI(title="Paros Planta de Muestreo HEMCO", docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.db = db
     app.state.secret = secret
+    app.state.push_sender = push_sender  # en pruebas se reemplaza el envío de notificaciones
 
     # Cualquier error inesperado vuelve como JSON (y con CORS), no como "sin conexión"
     @app.middleware("http")

@@ -230,3 +230,8 @@ input.big-num { font-size: 28px; font-weight: 800; text-align: center; letter-sp
 .turno .mins { font-weight: 800; font-size: 22px; text-align: right; color: var(--verde); line-height: 1; }
 .fotos.grande .fthumb.full { width: 100%; aspect-ratio: auto; }
 .fotos.grande .fthumb.full img { object-fit: contain; cursor: zoom-out; }
+
+/* Aviso de cada paro */
+.card.avisos { border-color: #cfe3d8; background: #f3faf6; }
+.avisos-ic { display: inline-flex; width: 38px; height: 38px; border-radius: 50%; align-items: center; justify-content: center; background: var(--verde); color: #fff; margin-right: 10px; flex: none; }
+.avisos-ic .ic { width: 20px; height: 20px; }

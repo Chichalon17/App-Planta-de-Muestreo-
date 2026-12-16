@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from .deps import current_user, get_db, get_secret, require_roles
 from .errors import AppError, now_iso
 from .security import create_token, verify_password
-from .services import fotos, paros, sync, turnos
+from .push_sender import get_push_sender
+from .services import avisos, fotos, paros, sync, turnos
 from .services import users as users_svc
 
 router = APIRouter(prefix="/api")
@@ -199,9 +200,64 @@ class SyncIn(BaseModel):
 
 
 @router.post("/sync")
-async def sync_post(body: SyncIn, user=Depends(current_user), db=Depends(get_db)):
-    results = await sync.apply_actions(db, user, [a.model_dump() for a in body.actions])
+async def sync_post(body: SyncIn, request: Request, user=Depends(current_user), db=Depends(get_db)):
+    nuevos: list[str] = []
+    results = await sync.apply_actions(db, user, [a.model_dump() for a in body.actions], nuevos)
+    if nuevos:
+        try:  # un aviso que falla nunca debe trabar el registro del paro
+            await avisos.avisar_paros(db, get_push_sender(request), user, nuevos, _origen(request))
+        except Exception:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
     return {"results": results, "snapshot_at": now_iso()}
+
+
+# ---------- notificaciones de paros (supervisores y jefes) ----------
+def _origen(request: Request) -> str:
+    u = request.url
+    return f"https://{u.hostname}" if u.hostname and "." in u.hostname else "https://paros-hemco.invalid"
+
+
+class PushIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+    dispositivo: Optional[str] = Field(default=None, max_length=200)
+
+
+class PushOut(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+@router.get("/push/clave")
+async def push_clave(user=Depends(current_user), db=Depends(get_db)):
+    avisos.puede_recibir(user)
+    return {"clave": await avisos.vapid_public(db)}
+
+
+@router.post("/push/estado")
+async def push_estado(body: PushOut, user=Depends(current_user), db=Depends(get_db)):
+    return await avisos.estado(db, user, body.endpoint)
+
+
+@router.post("/push/suscribir")
+async def push_suscribir(body: PushIn, user=Depends(current_user), db=Depends(get_db)):
+    await avisos.suscribir(db, user, body.endpoint, body.p256dh, body.auth, body.dispositivo)
+    return {"ok": True}
+
+
+@router.post("/push/quitar")
+async def push_quitar(body: PushOut, user=Depends(current_user), db=Depends(get_db)):
+    await avisos.desuscribir(db, user, body.endpoint)
+    return {"ok": True}
+
+
+@router.post("/push/probar")
+async def push_probar(request: Request, user=Depends(current_user), db=Depends(get_db)):
+    n = await avisos.probar(db, get_push_sender(request), user, _origen(request))
+    if not n:
+        raise AppError(502, "No se pudo entregar la notificación; desactivalas y activalas de nuevo")
+    return {"enviadas": n}
 
 
 @router.get("/sync/snapshot")

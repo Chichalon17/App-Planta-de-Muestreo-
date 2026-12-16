@@ -72,3 +72,10 @@ Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/j
 - **Fotos de los paros**: se toman con la cámara o se eligen de la galería al registrar, o después desde el botón "Foto" del paro. Se reducen en el teléfono (unos 150 a 300 KB) y se guardan en la base D1; hasta 6 por paro.
 - **Aviso por WhatsApp**: al guardar un paro se ofrece abrir WhatsApp con el mensaje listo (tipo, falla, hora, duración, comentario, quién reportó); la persona elige el grupo y toca Enviar. También hay un botón WhatsApp en cada paro.
 - La migración `0002_turnos_fotos_roles.sql` rehace la tabla `users` para aceptar los roles nuevos conservando a todos los usuarios con el mismo id, y crea `turnos` y `paro_fotos`.
+
+## Aviso de cada paro (16-dic-2026)
+
+- Supervisores, jefes y el administrador pueden activar en la pestaña Gráficas un aviso que les llega al teléfono cada vez que se registra un paro (tipo, falla, hora y quién lo reportó).
+- Funciona con Web Push estándar, sin cuentas externas: en Android con Chrome (versión web), en el iPhone con la app agregada a la pantalla de inicio (iOS 16.4 o más nuevo) y en la PC. La llave con que el servidor firma los avisos se crea sola y se guarda en la tabla `ajustes`.
+- La APK no recibe estos avisos; para eso haría falta Firebase Cloud Messaging (un proyecto de Firebase propio).
+- Migración `0003_notificaciones.sql`: solo agrega las tablas `ajustes` y `push_suscripciones`.

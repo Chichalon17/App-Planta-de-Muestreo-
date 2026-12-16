@@ -12,9 +12,14 @@ ACCIONES = ("paro_create", "paro_update", "paro_delete", "turno_create", "turno_
 DIAS_SNAPSHOT = 62
 
 
-async def _apply(db, user, t, p, cid):
+async def _apply(db, user, t, p, cid, nuevos):
     if t == "paro_create":
-        return {"server_id": await paros.create_paro(db, user, p, p.get("paro_client_id") or cid)}
+        pcid = p.get("paro_client_id") or cid
+        ya = await paros.get_paro(db, pcid) if pcid else None
+        server_id = await paros.create_paro(db, user, p, pcid)
+        if not ya:
+            nuevos.append(pcid)
+        return {"server_id": server_id}
     if t == "paro_update":
         await paros.update_paro(db, user, p.get("paro_client_id"), p.get("changes") or {}); return {}
     if t == "paro_delete":
@@ -32,7 +37,9 @@ async def _apply(db, user, t, p, cid):
     raise AppError(422, f"Acción desconocida: {t}")
 
 
-async def apply_actions(db, user: dict, actions: list[dict]) -> list[dict]:
+async def apply_actions(db, user: dict, actions: list[dict], nuevos: list | None = None) -> list[dict]:
+    """nuevos: se llena con los paros que se crearon ahora (para avisar a supervisores y jefes)."""
+    nuevos = [] if nuevos is None else nuevos
     results = []
     for a in actions:
         cid, t, p = a.get("client_id"), a.get("type"), a.get("payload") or {}
@@ -45,7 +52,7 @@ async def apply_actions(db, user: dict, actions: list[dict]) -> list[dict]:
             res = {"client_id": cid, "status": "rejected", "message": f"Acción desconocida: {t}"}
         else:
             try:
-                res = {"client_id": cid, "status": "applied", "message": None, **(await _apply(db, user, t, p, cid) or {})}
+                res = {"client_id": cid, "status": "applied", "message": None, **(await _apply(db, user, t, p, cid, nuevos) or {})}
             except AppError as e:
                 res = {"client_id": cid, "status": "rejected", "message": e.message}
             except Exception as e:  # nunca bloquear la cola por una acción rota

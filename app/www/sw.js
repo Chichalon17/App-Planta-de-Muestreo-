@@ -2,7 +2,7 @@
 const CACHE = "hemco-paros-__V__";
 const SHELL = [
   "./", "styles.css", "manifest.webmanifest",
-  "js/app.js", "js/api.js", "js/store.js", "js/config.js", "js/splash.js", "js/tiempo.js", "js/grafica.js", "js/settings.js", "js/fotos.js", "js/turno.js",
+  "js/app.js", "js/api.js", "js/store.js", "js/config.js", "js/splash.js", "js/tiempo.js", "js/grafica.js", "js/settings.js", "js/fotos.js", "js/turno.js", "js/avisos.js",
   "vendor/chart.umd.min.js", "vendor/xlsx.mini.min.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/logo.png", "js/icons.js",
 ];
@@ -24,4 +24,23 @@ self.addEventListener("fetch", (e) => {
       .then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match("./")))
   );
+});
+
+// Aviso de cada paro (supervisores y jefes)
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Paro en planta de muestreo", {
+    body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "icons/icon-192.png", badge: "icons/icon-192.png",
+    data: { url: d.url || "./" },
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) if (c.url.startsWith(self.registration.scope) && "focus" in c) return c.focus();
+    return self.clients.openWindow(url);
+  }));
 });

@@ -173,3 +173,62 @@ async def test_fotos_de_paro(client, h):
     res = await _sync(client, h["juan"], ("foto_delete", {"foto_client_id": "f1"}))
     assert res[0]["status"] == "applied"
     assert (await client.get("/api/fotos/f1", headers=h["juan"])).status_code == 404
+
+
+async def test_notificacion_de_cada_paro(db, seed):
+    import json as _json
+
+    import httpx
+    import pytest
+    http_ece = pytest.importorskip("http_ece")  # solo para descifrar en la prueba
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app import webpush
+    from app.main import create_app
+
+    enviados, estado = [], {"status": 201}
+
+    async def sender(url, headers, body):
+        enviados.append((url, headers, body))
+        return estado["status"]
+
+    app = create_app(db=db, secret="test-secret", push_sender=sender)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://paros.example.dev") as c:
+        ha = await login(c, "admin", "admin123")
+        assert (await c.post("/api/users", headers=ha, json={"username": "sup", "full_name": "Sup", "password": "clave123", "role": "supervisor"})).status_code == 201
+        hs, hj = await login(c, "sup", "clave123"), await login(c, "juan", "juan123")
+        clave = (await c.get("/api/push/clave", headers=hs)).json()["clave"]
+        assert len(webpush.b64u_dec(clave)) == 65
+        assert (await c.get("/api/push/clave", headers=hj)).status_code == 403  # trabajador no recibe
+
+        ua = ec.generate_private_key(ec.SECP256R1())
+        pub = webpush.b64u(ua.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint))
+        auth = b"0123456789abcdef"
+        sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc123", "p256dh": pub, "auth": webpush.b64u(auth)}
+        bad = await c.post("/api/push/suscribir", headers=hs, json={**sub, "endpoint": "https://evil.example.com/x"})
+        assert bad.status_code == 422
+        assert (await c.post("/api/push/suscribir", headers=hj, json=sub)).status_code == 403
+        assert (await c.post("/api/push/suscribir", headers=hs, json=sub)).status_code == 200
+        assert (await c.post("/api/push/estado", headers=hs, json={"endpoint": sub["endpoint"]})).json()["activa"] is True
+
+        falla = next(f for f in (await c.get("/api/fallas", headers=hj)).json() if f["detalle_tipo"] == "banda")
+        paro = {"paro_client_id": "p-aviso", "falla_id": falla["id"], "detalle": "Banda 3", "fecha_inicio": "2026-12-16", "hora_inicio": "14:05"}
+        res = await _sync(c, hj, ("paro_create", paro))
+        assert res[0]["status"] == "applied"
+        assert len(enviados) == 1
+        url, headers, body = enviados[0]
+        assert url == sub["endpoint"] and headers["Content-Encoding"] == "aes128gcm"
+        assert "aud" in _json.loads(webpush.b64u_dec(headers["Authorization"].split("t=")[1].split(".")[1]))
+        msg = _json.loads(http_ece.decrypt(body, private_key=ua, auth_secret=auth, version="aes128gcm"))
+        assert msg["title"].startswith("Paro ") and "Banda 3" in msg["body"] and "Juan" in msg["body"] and "en curso" in msg["body"]
+
+        # Reenviar el mismo paro no vuelve a avisar
+        await _sync(c, hj, ("paro_create", paro))
+        assert len(enviados) == 1
+        # Prueba manual
+        assert (await c.post("/api/push/probar", headers=hs)).json()["enviadas"] == 1
+        # Si el servicio dice que ya no existe (410), se borra la suscripción
+        estado["status"] = 410
+        await _sync(c, hj, ("paro_create", {**paro, "paro_client_id": "p-aviso-2", "hora_inicio": "15:00"}))
+        assert (await c.post("/api/push/estado", headers=hs, json={"endpoint": sub["endpoint"]})).json()["activa"] is False
