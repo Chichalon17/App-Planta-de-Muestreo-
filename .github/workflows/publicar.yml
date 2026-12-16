@@ -1,7 +1,7 @@
 # App de paros de la planta de muestreo. Publica todo al subir cambios a main:
 #  1) servidor (Cloudflare Worker "paros-hemco-api" + base D1 PROPIA "paros-hemco",
 #     separada de la del inventario; con migraciones y primer admin)
-#  2) app web PWA (GitHub Pages) -> para iPhone (Safari) y PC
+#  2) app web PWA (la sirve el mismo Worker, en su dirección) -> para iPhone (Safari) y PC
 #  3) APK de Android -> en la sección Releases del repositorio
 # Secretos necesarios (Settings > Secrets and variables > Actions):
 #  CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, JWT_SECRET, ADMIN_USER, ADMIN_PASSWORD
@@ -69,6 +69,11 @@ jobs:
             python3 scripts/create_admin.py "$ADMIN_USER" "Administrador" "$ADMIN_PASSWORD" > /tmp/admin.sql
             npx -y wrangler@latest d1 execute paros-hemco --remote --file /tmp/admin.sql
           fi
+      - name: Preparar la app web (iPhone y PC), que la sirve el mismo servidor
+        if: steps.check.outputs.skip != '1'
+        run: |
+          rm -rf backend/public && cp -r app/www backend/public
+          sed -i "s/__V__/${GITHUB_SHA::7}/g" backend/public/index.html backend/public/sw.js
       - name: Publicar el servidor
         id: deploy
         if: steps.check.outputs.skip != '1'
@@ -81,33 +86,8 @@ jobs:
           URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           echo "api_url=$URL" >> $GITHUB_OUTPUT
           # Recién publicado, workers.dev puede tardar unos segundos en responder
-          for i in $(seq 1 12); do curl -fsS "$URL/api/health" && exit 0; sleep 10; done; exit 1
-
-  web:
-    # App web (PWA) en GitHub Pages: https://<usuario>.github.io/<repositorio>/ (iPhone desde Safari)
-    needs: servidor
-    if: always()
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Marcar versión (para que los navegadores carguen lo nuevo)
-        run: sed -i "s/__V__/${GITHUB_SHA::7}/g" app/www/index.html app/www/sw.js
-      - name: Apuntar la app al servidor
-        if: needs.servidor.outputs.api_url != ''
-        run: sed -i "s#^export const DEFAULT_API = .*#export const DEFAULT_API = \"${{ needs.servidor.outputs.api_url }}\";#" app/www/js/config.js
-      - uses: actions/upload-pages-artifact@v4
-        with: { path: app/www }
-      - id: pages
-        uses: actions/deploy-pages@v4
-        # Si Pages no está activado en el repositorio, no se marca como error (la APK sigue igual)
-        continue-on-error: true
+          for i in $(seq 1 12); do curl -fsS "$URL/api/health" && break; [ $i = 12 ] && exit 1; sleep 10; done
+          echo; curl -fsS "$URL/" | grep -q "Paros" && echo "App web en $URL/"
 
   apk:
     needs: servidor

@@ -9,3 +9,8 @@ binding = "DB"
 database_name = "paros-hemco"
 database_id = "REEMPLAZAR_CON_EL_ID_DE_TU_BASE_D1"
 migrations_dir = "migrations"
+
+# La app web (para iPhone y PC) se sirve desde este mismo servidor.
+# El flujo "Publicar" copia app/www a backend/public antes de publicar.
+[assets]
+directory = "./public"

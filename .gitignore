@@ -3,6 +3,7 @@ app/android/
 backend/.venv/
 backend/python_modules/
 backend/.wrangler/
+backend/public/
 __pycache__/
 *.db
 .DS_Store

@@ -39,11 +39,10 @@ Cada tipo y fase tiene además **"Otra"**, que pide explicar en el comentario.
    - `JWT_SECRET`: un texto largo y secreto nuevo (mínimo 20 letras y números al azar).
    - `ADMIN_USER` y `ADMIN_PASSWORD`: tu usuario y contraseña de administrador para esta app (mínimo 6 caracteres).
    - La APK se firma siempre con la misma llave, que se calcula desde `JWT_SECRET` (`app/firma/firma_fija.py`). Así cada versión nueva se instala encima sin desinstalar. **No cambies `JWT_SECRET`**: si lo cambias, la siguiente APK tendrá otra firma y habrá que desinstalar una vez. (Si algún día pones `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`, se usa esa llave en su lugar.)
-3. **Settings → Pages → Source: GitHub Actions**.
-4. **Actions → Publicar → Run workflow**. Al terminar:
+3. **Actions → Publicar → Run workflow**. Al terminar:
    - Se crea la base `paros-hemco` (solo la primera vez) con sus tablas y el catálogo de fallas.
    - El servidor queda en `https://paros-hemco-api.<tu-subdominio>.workers.dev`.
-   - La app web queda en `https://<tu-usuario>.github.io/<repositorio>/`.
+   - La app web (iPhone y PC) la sirve el mismo servidor, en su dirección: `https://paros-hemco-api.<tu-subdominio>.workers.dev/`. No hace falta GitHub Pages.
    - La **APK** queda en **Releases** con el nombre `Paros-HEMCO.apk`.
 
 Cada cambio que se sube vuelve a publicar todo solo.
