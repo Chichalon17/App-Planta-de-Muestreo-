@@ -25,17 +25,22 @@ def _host_ok(endpoint: str) -> bool:
     return u.scheme == "https" and (h in HOSTS or h == "updates.push.services.mozilla.com" or h.endswith(SUFIJOS))
 
 
-async def vapid_private(db) -> int:
-    r = await db.fetch_one("SELECT valor FROM ajustes WHERE clave = 'vapid_privada'")
-    if not r:
-        await db.execute("INSERT OR IGNORE INTO ajustes (clave, valor, created_at) VALUES ('vapid_privada', ?, ?)",
-                         (format(webpush.new_private(), "064x"), now_iso()))
-        r = await db.fetch_one("SELECT valor FROM ajustes WHERE clave = 'vapid_privada'")
-    return int(r["valor"], 16)
+async def vapid(db) -> dict:
+    """Llave con que el servidor firma los avisos. Se crea sola la primera vez y queda en la base."""
+    rows = {r["clave"]: r["valor"] for r in await db.fetch_all(
+        "SELECT clave, valor FROM ajustes WHERE clave IN ('vapid_privada', 'vapid_publica')")}
+    if len(rows) < 2:
+        d, pub = await webpush.motor().new_vapid()
+        now = now_iso()
+        await db.execute("INSERT OR IGNORE INTO ajustes (clave, valor, created_at) VALUES ('vapid_privada', ?, ?)", (d, now))
+        await db.execute("INSERT OR IGNORE INTO ajustes (clave, valor, created_at) VALUES ('vapid_publica', ?, ?)", (pub, now))
+        rows = {r["clave"]: r["valor"] for r in await db.fetch_all(
+            "SELECT clave, valor FROM ajustes WHERE clave IN ('vapid_privada', 'vapid_publica')")}
+    return {"d": rows["vapid_privada"], "pub": rows["vapid_publica"]}
 
 
 async def vapid_public(db) -> str:
-    return webpush.b64u(webpush.pub_bytes(webpush.public_of(await vapid_private(db))))
+    return (await vapid(db))["pub"]
 
 
 def puede_recibir(user: dict):
@@ -93,11 +98,11 @@ def _mensaje(p: dict) -> dict:
 async def _enviar_a(db, sender, subs: list[dict], payload: dict, sub_claim: str) -> int:
     if not subs:
         return 0
-    priv = await vapid_private(db)
+    llave = await vapid(db)
 
     async def uno(s):
         try:
-            url, headers, body = webpush.build_request(s, priv, payload, sub_claim)
+            url, headers, body = await webpush.build_request(s, llave, payload, sub_claim)
             status = await asyncio.wait_for(sender(url, headers, body), timeout=10)
         except Exception:  # noqa: BLE001
             status = 0

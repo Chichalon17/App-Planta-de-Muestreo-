@@ -215,40 +215,134 @@ def aes128gcm_encrypt(key: bytes, nonce: bytes, plaintext: bytes) -> bytes:
     return bytes(out) + tag
 
 
+# ---------------- motores de cifrado ----------------
+# En Cloudflare las operaciones pesadas (curva y AES) van con WebCrypto, que es nativo y rápido
+# (el plan gratuito limita el tiempo de CPU). En pruebas y en el servidor local va todo en Python.
+class PyCrypto:
+    async def new_vapid(self) -> tuple[str, str]:
+        d = new_private()
+        return format(d, "064x"), b64u(pub_bytes(public_of(d)))
+
+    async def ecdh_ephemeral(self, peer: bytes) -> tuple[bytes, bytes]:
+        d = new_private()
+        return pub_bytes(public_of(d)), ecdh(d, pub_from_bytes(peer))
+
+    async def aes_gcm(self, key: bytes, nonce: bytes, pt: bytes) -> bytes:
+        return aes128gcm_encrypt(key, nonce, pt)
+
+    async def sign(self, d_hex: str, pub_b64: str, msg: bytes) -> bytes:
+        return ecdsa_sign(int(d_hex, 16), msg)
+
+
+class JsCrypto:
+    def __init__(self):
+        from js import Object, Uint8Array, crypto  # type: ignore
+        from pyodide.ffi import to_js  # type: ignore
+        self.subtle, self.Object, self.U8, self._to_js = crypto.subtle, Object, Uint8Array, to_js
+        self._keys: dict = {}
+
+    def _obj(self, d):
+        return self._to_js(d, dict_converter=self.Object.fromEntries)
+
+    def _u8(self, b: bytes):
+        a = self.U8.new(len(b))
+        a.assign(b)
+        return a
+
+    def _bytes(self, buf) -> bytes:
+        return bytes(self.U8.new(buf).to_bytes())
+
+    async def new_vapid(self) -> tuple[str, str]:
+        kp = await self.subtle.generateKey(self._obj({"name": "ECDSA", "namedCurve": "P-256"}), True, self._to_js(["sign", "verify"]))
+        jwk = (await self.subtle.exportKey("jwk", kp.privateKey)).to_py()
+        pub = b"\x04" + b64u_dec(jwk["x"]) + b64u_dec(jwk["y"])
+        return b64u_dec(jwk["d"]).hex(), b64u(pub)
+
+    async def ecdh_ephemeral(self, peer: bytes) -> tuple[bytes, bytes]:
+        alg = self._obj({"name": "ECDH", "namedCurve": "P-256"})
+        kp = await self.subtle.generateKey(alg, True, self._to_js(["deriveBits"]))
+        mine = self._bytes(await self.subtle.exportKey("raw", kp.publicKey))
+        other = await self.subtle.importKey("raw", self._u8(peer), alg, False, self._to_js([]))
+        bits = await self.subtle.deriveBits(self._obj({"name": "ECDH", "public": other}), kp.privateKey, 256)
+        return mine, self._bytes(bits)
+
+    async def aes_gcm(self, key: bytes, nonce: bytes, pt: bytes) -> bytes:
+        k = await self.subtle.importKey("raw", self._u8(key), self._obj({"name": "AES-GCM"}), False, self._to_js(["encrypt"]))
+        ct = await self.subtle.encrypt(self._obj({"name": "AES-GCM", "iv": self._u8(nonce)}), k, self._u8(pt))
+        return self._bytes(ct)
+
+    async def sign(self, d_hex: str, pub_b64: str, msg: bytes) -> bytes:
+        k = self._keys.get(d_hex)
+        if k is None:
+            pub = b64u_dec(pub_b64)
+            jwk = {"kty": "EC", "crv": "P-256", "d": b64u(bytes.fromhex(d_hex)), "x": b64u(pub[1:33]), "y": b64u(pub[33:]), "ext": True}
+            k = await self.subtle.importKey("jwk", self._obj(jwk), self._obj({"name": "ECDSA", "namedCurve": "P-256"}),
+                                            False, self._to_js(["sign"]))
+            self._keys[d_hex] = k
+        sig = await self.subtle.sign(self._obj({"name": "ECDSA", "hash": "SHA-256"}), k, self._u8(msg))
+        return self._bytes(sig)
+
+
+_motor = None
+
+
+def motor():
+    """WebCrypto si corre en Cloudflare; si no, Python puro."""
+    global _motor
+    if _motor is None:
+        try:
+            _motor = JsCrypto()
+        except ImportError:
+            _motor = PyCrypto()
+    return _motor
+
+
 # ---------------- RFC 8291: cifrado del mensaje ----------------
-def encrypt_payload(payload: bytes, ua_public_b64: str, auth_b64: str, *, as_private: int | None = None,
-                    salt: bytes | None = None) -> bytes:
+async def encrypt_payload(payload: bytes, ua_public_b64: str, auth_b64: str, cx=None, salt: bytes | None = None) -> bytes:
+    cx = cx or motor()
     ua_pub_b = b64u_dec(ua_public_b64)
-    ua_pub = pub_from_bytes(ua_pub_b)
+    if len(ua_pub_b) != 65 or ua_pub_b[0] != 4:
+        raise ValueError("llave pública inválida")
     auth = b64u_dec(auth_b64)
-    d = as_private or new_private()
-    as_pub_b = pub_bytes(public_of(d))
-    shared = ecdh(d, ua_pub)
+    as_pub_b, shared = await cx.ecdh_ephemeral(ua_pub_b)
     prk_key = _hmac(auth, shared)
     ikm = _hmac(prk_key, b"WebPush: info\x00" + ua_pub_b + as_pub_b + b"\x01")
     salt = salt or secrets.token_bytes(16)
     prk = _hmac(salt, ikm)
     cek = _hmac(prk, b"Content-Encoding: aes128gcm\x00\x01")[:16]
     nonce = _hmac(prk, b"Content-Encoding: nonce\x00\x01")[:12]
-    ct = aes128gcm_encrypt(cek, nonce, payload + b"\x02")
+    ct = await cx.aes_gcm(cek, nonce, payload + b"\x02")
     return salt + struct.pack(">I", 4096) + bytes([65]) + as_pub_b + ct
 
 
 # ---------------- RFC 8292: VAPID ----------------
-def vapid_header(private: int, endpoint: str, sub: str, now: int | None = None) -> str:
+_jwts: dict = {}
+
+
+async def vapid_header(vapid: dict, endpoint: str, sub: str, cx=None) -> str:
+    """vapid: {"d": privada en hex, "pub": pública en base64url}. El JWT se reutiliza unas horas por servicio."""
+    cx = cx or motor()
     u = urlsplit(endpoint)
-    claims = {"aud": f"{u.scheme}://{u.netloc}", "exp": int(now or time.time()) + 12 * 3600, "sub": sub}
+    aud = f"{u.scheme}://{u.netloc}"
+    now = int(time.time())
+    key = (vapid["d"], aud, sub)
+    hit = _jwts.get(key)
+    if hit and hit[1] - now > 3600:
+        return f"vapid t={hit[0]}, k={vapid['pub']}"
+    exp = now + 12 * 3600
+    claims = {"aud": aud, "exp": exp, "sub": sub}
     head = b64u(json.dumps({"typ": "JWT", "alg": "ES256"}, separators=(",", ":")).encode())
     body = b64u(json.dumps(claims, separators=(",", ":")).encode())
-    sig = ecdsa_sign(private, f"{head}.{body}".encode())
+    sig = await cx.sign(vapid["d"], vapid["pub"], f"{head}.{body}".encode())
     jwt = f"{head}.{body}.{b64u(sig)}"
-    return f"vapid t={jwt}, k={b64u(pub_bytes(public_of(private)))}"
+    _jwts[key] = (jwt, exp)
+    return f"vapid t={jwt}, k={vapid['pub']}"
 
 
-def build_request(sub_row: dict, vapid_private: int, payload: dict, sub_claim: str, ttl: int = 86400) -> tuple[str, dict, bytes]:
-    body = encrypt_payload(json.dumps(payload, ensure_ascii=False).encode(), sub_row["p256dh"], sub_row["auth"])
+async def build_request(sub_row: dict, vapid: dict, payload: dict, sub_claim: str, ttl: int = 86400, cx=None) -> tuple[str, dict, bytes]:
+    body = await encrypt_payload(json.dumps(payload, ensure_ascii=False).encode(), sub_row["p256dh"], sub_row["auth"], cx)
     headers = {
-        "Authorization": vapid_header(vapid_private, sub_row["endpoint"], sub_claim),
+        "Authorization": await vapid_header(vapid, sub_row["endpoint"], sub_claim, cx),
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
         "TTL": str(ttl),
