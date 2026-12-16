@@ -2,8 +2,8 @@
 const CACHE = "hemco-paros-__V__";
 const SHELL = [
   "./", "styles.css", "manifest.webmanifest",
-  "js/app.js", "js/api.js", "js/store.js", "js/config.js", "js/splash.js", "js/tiempo.js", "js/grafica.js", "js/settings.js", "js/fotos.js", "js/camiones.js", "js/avisos.js",
-  "vendor/chart.umd.min.js", "vendor/xlsx.mini.min.js",
+  "js/app.js", "js/api.js", "js/store.js", "js/config.js", "js/splash.js", "js/tiempo.js", "js/grafica.js", "js/settings.js", "js/fotos.js", "js/camiones.js", "js/avisos.js", "js/exportar.js",
+  "vendor/chart.umd.min.js", "vendor/xlsx.mini.min.js", "vendor/jspdf.umd.min.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/logo.png", "js/icons.js",
 ];
 

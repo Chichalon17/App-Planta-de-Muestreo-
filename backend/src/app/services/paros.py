@@ -13,8 +13,8 @@ DETALLES = {
 }
 NICARAGUA = timezone(timedelta(hours=-6))  # sin horario de verano
 MAX_MINUTOS = 7 * 24 * 60
-STAFF = ("admin", "encargado")
-SOLO_VER = ("supervisor", "jefe")  # solo ven las gráficas de paros y camiones
+STAFF = ("admin",)  # puede corregir o borrar registros de otros
+SOLO_VER = ("encargado", "supervisor", "jefe")  # solo ven las gráficas de paros y camiones (César, 16-dic-2026)
 
 
 def puede_registrar(user: dict):
@@ -161,8 +161,18 @@ async def update_paro(db, user: dict, client_id: str, data: dict):
          v["fecha_fin"], v["hora_fin"], v["minutos"], v["comentario"], now_iso(), user["id"], p["id"]))
 
 
+MINUTOS_PARA_BORRAR = 5  # César (16-dic-2026): pasado este tiempo desde que se guardó, el paro ya no se borra
+
+
+def _minutos_desde(iso: str) -> float:
+    creado = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - creado).total_seconds() / 60
+
+
 async def delete_paro(db, user: dict, client_id: str):
     p = await _own_or_staff(db, user, client_id)
+    if _minutos_desde(p["created_at"]) > MINUTOS_PARA_BORRAR:
+        raise AppError(403, f"Un paro solo se puede borrar en los primeros {MINUTOS_PARA_BORRAR} minutos después de registrarlo; si algo está mal, editalo")
     await db.execute("UPDATE paros SET deleted = 1, updated_at = ?, updated_by = ? WHERE id = ?", (now_iso(), user["id"], p["id"]))
 
 

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .. import webpush
 from ..errors import AppError, now_iso
 
-RECIBEN = ("supervisor", "jefe", "admin")
+RECIBEN = ("encargado", "supervisor", "jefe", "admin")
 CATEGORIAS = {"electrico": "eléctrico", "mecanico": "mecánico", "operativo": "operativo"}
 # Solo se envía a los servicios de notificaciones conocidos (nunca a cualquier dirección)
 HOSTS = ("fcm.googleapis.com", "android.googleapis.com")

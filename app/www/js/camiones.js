@@ -1,4 +1,4 @@
-// Camiones procesados por día: al final del día se anota a qué hora paró la planta y cuántos camiones se procesaron.
+// Operación del día: en la mañana se anota a qué hora inicia la planta; al final, a qué hora paró y cuántos camiones se procesaron.
 import { S, act, uuid } from "./api.js";
 import { $, $$, abrirWhatsApp, closeModal, esc, modal, ofrecerWhatsApp, puedeEditar, rerender, toast } from "./app.js";
 import { icon } from "./icons.js";
@@ -12,13 +12,28 @@ const ui = { fecha: fechaPorDefecto(), hora: "", camiones: "", comentario: "" };
 // "Se finalizó operación en planta de muestreo con 120 camiones a las 10:30 p. m."
 export const mensajeCamiones = (t) =>
   `Se finalizó operación en planta de muestreo con ${t.camiones} camiones a las ${hora12(t.hora_paro)}${t.fecha !== hoy() ? ` del ${t.fecha.slice(8)}/${t.fecha.slice(5, 7)}` : ""}`;
+// "Planta de muestreo inicia a operar a las 6:00 a. m."
+export const mensajeInicio = (i) =>
+  `Planta de muestreo inicia a operar a las ${hora12(i.hora)}${i.fecha !== hoy() ? ` del ${i.fecha.slice(8)}/${i.fecha.slice(5, 7)}` : ""}`;
+const inicioDe = (fecha) => (S.snap.inicios || []).find((i) => i.fecha === fecha);
 const ocupado = (fecha, excepto) => (S.snap.camiones || []).find((t) => t.fecha === fecha && t.client_id !== excepto);
 const cantidadOk = (v) => v !== "" && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= MAX;
 
 export function renderCamiones(root) {
-  const lista = S.snap.camiones || [];
+  const fechas = [...new Set([...(S.snap.camiones || []), ...(S.snap.inicios || [])].map((x) => x.fecha))].sort().reverse();
   const ya = ocupado(ui.fecha);
-  root.innerHTML = `<h2>Camiones del día</h2>
+  const ini = inicioDe(hoy());
+  root.innerHTML = `<h2>Operación del día</h2>
+    <div class="card">
+      <label class="step">Inicio del día</label>
+      ${ini ? `<div class="row"><div class="grow"><div class="name">Hoy la planta inició a las ${hora12(ini.hora)}</div>
+          <div class="muted small">${esc(ini.usuario || "")}${ini.local ? ' <span class="tag local">Sin enviar</span>' : ""}</div></div></div>
+        <div class="row foot"><span class="grow"></span><button class="btn alt sm wa" data-iwa="${ini.client_id}">${icon("whatsapp")}<span>WhatsApp</span></button>${puedeEditar(ini) ? `<button class="btn alt sm" data-iedit="${ini.client_id}">Editar</button>` : ""}</div>` : `
+        <button class="btn block big-btn" id="i_save">Planta inicia operación</button>
+        <details class="otra-hora"><summary>¿Inició antes? Poner la hora</summary>
+          <input type="time" id="i_h" max="${ahora()}"></details>
+        <p class="muted small" style="text-align:center">Se guarda con la hora de ahora y se arma el mensaje de WhatsApp.</p>`}
+    </div>
     <div class="card">
       <label class="step">Cierre del día</label>
       <label>Fecha</label><input type="date" id="c_f" value="${ui.fecha}" max="${hoy()}">
@@ -33,8 +48,17 @@ export function renderCamiones(root) {
       <button class="btn block" id="c_save">Guardar camiones</button>`}
     </div>
     <h3>Últimos días</h3>
-    ${lista.slice(0, 40).map(diaCard).join("") || '<div class="empty">Todavía no hay camiones anotados</div>'}`;
+    ${fechas.slice(0, 40).map(diaCard).join("") || '<div class="empty">Todavía no hay días anotados</div>'}`;
 
+  const isave = $("#i_save", root);
+  if (isave) isave.onclick = async () => {
+    const hora = $("#i_h", root).value || ahora();
+    const i = { inicio_client_id: uuid(), fecha: hoy(), hora };
+    await act("inicio_create", i);
+    toast(`Inicio guardado: ${hora12(hora)}`);
+    rerender();
+    ofrecerWhatsApp("Inicio del día", mensajeInicio(i));
+  };
   $("#c_f", root).onchange = (e) => { borrador(); ui.fecha = e.target.value; rerender(); };
   const now = $("#c_now", root);
   if (now) now.onclick = () => { $("#c_h").value = ahora(); };
@@ -62,19 +86,44 @@ function borrador() {
   if (m) ui.comentario = m.value;
 }
 
-function diaCard(t) {
-  const puede = puedeEditar(t);
+function diaCard(fecha) {
+  const t = (S.snap.camiones || []).find((x) => x.fecha === fecha), i = inicioDe(fecha);
+  const partes = [i ? `Inició ${hora12(i.hora)}` : "", t ? `paró ${hora12(t.hora_paro)}` : ""].filter(Boolean).join(" · ");
+  const puede = t && puedeEditar(t);
   return `<div class="card turno">
-    <div class="row"><div class="grow"><div class="name">${fechaLarga(t.fecha)}</div>
-      <div class="muted small">La planta paró a las ${hora12(t.hora_paro)} · ${esc(t.usuario || "")}${t.local ? ' <span class="tag local">Sin enviar</span>' : ""}</div></div>
-      <div class="mins">${t.camiones}<div class="muted small">camiones</div></div></div>
-    ${t.comentario ? `<div class="coment">${esc(t.comentario)}</div>` : ""}
-    ${puede ? `<div class="row foot"><span class="grow"></span><button class="btn alt sm wa" data-cwa="${t.client_id}" title="Avisar por WhatsApp">${icon("whatsapp")}<span>WhatsApp</span></button><button class="btn alt sm" data-cedit="${t.client_id}">Editar</button><button class="btn alt sm danger-txt" data-cdel="${t.client_id}">Borrar</button></div>` : ""}
+    <div class="row"><div class="grow"><div class="name">${fechaLarga(fecha)}</div>
+      <div class="muted small">${partes}${t ? ` · ${esc(t.usuario || "")}` : ""}${(t?.local || i?.local) ? ' <span class="tag local">Sin enviar</span>' : ""}</div></div>
+      <div class="mins">${t ? `${t.camiones}<div class="muted small">camiones</div>` : `<span class="muted small">sin camiones</span>`}</div></div>
+    ${t?.comentario ? `<div class="coment">${esc(t.comentario)}</div>` : ""}
+    <div class="row foot"><span class="grow"></span>
+      ${i && fecha !== hoy() && puedeEditar(i) ? `<button class="btn alt sm" data-iedit="${i.client_id}">Editar inicio</button>` : ""}
+      ${puede ? `<button class="btn alt sm wa" data-cwa="${t.client_id}" title="Avisar por WhatsApp">${icon("whatsapp")}<span>WhatsApp</span></button><button class="btn alt sm" data-cedit="${t.client_id}">Editar</button><button class="btn alt sm danger-txt" data-cdel="${t.client_id}">Borrar</button>` : ""}
+    </div>
   </div>`;
 }
 
 function bindAcciones(root) {
   const find = (id) => (S.snap.camiones || []).find((t) => t.client_id === id);
+  const findI = (id) => (S.snap.inicios || []).find((i) => i.client_id === id);
+  $$("[data-iwa]", root).forEach((b) => (b.onclick = () => abrirWhatsApp(mensajeInicio(findI(b.dataset.iwa)))));
+  $$("[data-iedit]", root).forEach((b) => (b.onclick = () => {
+    const i = findI(b.dataset.iedit);
+    const sheet = modal(`<h2>Inicio del ${i.fecha.slice(8)}/${i.fecha.slice(5, 7)}</h2>
+      <label>Hora en que inició la planta</label><input type="time" id="e_ih" value="${i.hora}">
+      <div class="row" style="margin-top:14px"><button class="btn alt danger-txt" id="e_idel">Borrar</button><button class="btn alt grow" id="e_ix">Cancelar</button><button class="btn grow" id="e_iok">Guardar</button></div>`);
+    $("#e_ix", sheet).onclick = closeModal;
+    $("#e_idel", sheet).onclick = async () => {
+      if (!confirm("¿Borrar el inicio de este día?")) return;
+      await act("inicio_delete", { inicio_client_id: i.client_id });
+      closeModal(); toast("Inicio borrado"); rerender();
+    };
+    $("#e_iok", sheet).onclick = async () => {
+      const hora = $("#e_ih", sheet).value;
+      if (!hora) return toast("Poné la hora", true);
+      await act("inicio_update", { inicio_client_id: i.client_id, changes: { hora } });
+      closeModal(); toast("Inicio actualizado"); rerender();
+    };
+  }));
   $$("[data-cwa]", root).forEach((b) => (b.onclick = () => abrirWhatsApp(mensajeCamiones(find(b.dataset.cwa)))));
   $$("[data-cdel]", root).forEach((b) => (b.onclick = async () => {
     const t = find(b.dataset.cdel);

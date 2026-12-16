@@ -78,7 +78,11 @@ Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/j
 - **Registro al toque**: se elige tipo, fase, falla y banda, y al tocar "Registrar paro" empieza a contar desde ese momento y se sube enseguida. Si el paro empezó antes, se abre "¿Empezó antes? Poner la hora".
 - **Paro terminado**: el paro en curso sale arriba en "Registrar" con un contador que avanza solo y un botón grande "Paro terminado" que guarda la hora de fin.
 - **WhatsApp corto**: al registrar, "Planta de muestreo paró por (falla) a las (hora)"; al terminar, "Planta de muestreo reanuda operación a las (hora)"; al guardar los camiones, "Se finalizó operación en planta de muestreo con N camiones a las (hora)". Sin nombre de quien reporta.
-- **Avisos**: supervisores y jefes reciben un aviso cuando la planta para y otro cuando reanuda.
+- **Avisos**: encargados, supervisores y jefes reciben un aviso cuando la planta para y otro cuando reanuda.
+- **Inicio del día**: en la pestaña "Día", el botón "Planta inicia operación" guarda la hora y arma el WhatsApp "Planta de muestreo inicia a operar a las (hora)". Sale también en el Excel y el PDF. Migración `0004_inicio_del_dia.sql` (solo agrega la tabla `inicios_dia`).
+- **Roles**: registran los trabajadores (también ven el historial y las gráficas). Encargado, supervisor y jefe solo ven las gráficas. El administrador tiene todo y maneja los usuarios.
+- **Exportar**: las gráficas se exportan a Excel y a PDF (en el teléfono se pueden compartir directo).
+- **Borrar un paro**: solo en los primeros 5 minutos después de registrarlo; después solo se edita. Lo revisa también el servidor, para todos.
 
 ## Aviso de cada paro (16-dic-2026)
 

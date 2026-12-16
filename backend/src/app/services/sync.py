@@ -5,10 +5,10 @@ import json
 from datetime import datetime, timedelta
 
 from ..errors import AppError, now_iso
-from . import camiones, fotos, paros
+from . import camiones, fotos, inicios, paros
 
 ACCIONES = ("paro_create", "paro_update", "paro_delete", "camion_create", "camion_update", "camion_delete",
-            "foto_add", "foto_delete")  # el servicio revisa dueño o rol
+            "inicio_create", "inicio_update", "inicio_delete", "foto_add", "foto_delete")  # el servicio revisa dueño o rol
 DIAS_SNAPSHOT = 62
 
 
@@ -35,6 +35,12 @@ async def _apply(db, user, t, p, cid, nuevos, reanudados):
         await camiones.update(db, user, p.get("camion_client_id"), p.get("changes") or {}); return {}
     if t == "camion_delete":
         await camiones.delete(db, user, p.get("camion_client_id")); return {}
+    if t == "inicio_create":
+        return {"server_id": await inicios.create(db, user, p, p.get("inicio_client_id") or cid)}
+    if t == "inicio_update":
+        await inicios.update(db, user, p.get("inicio_client_id"), p.get("changes") or {}); return {}
+    if t == "inicio_delete":
+        await inicios.delete(db, user, p.get("inicio_client_id")); return {}
     if t == "foto_add":
         return {"server_id": await fotos.add_foto(db, user, p, p.get("foto_client_id") or cid)}
     if t == "foto_delete":
@@ -77,6 +83,7 @@ async def snapshot(db, user: dict) -> dict:
         "cargos": await db.fetch_all("SELECT * FROM cargos WHERE active = 1 ORDER BY name"),
         "paros": await paros.list_paros(db, desde=desde),
         "camiones": await camiones.list_dias(db, desde=desde),
+        "inicios": await inicios.list_dias(db, desde=desde),
         "desde": desde,
         "snapshot_at": now_iso(),
     }

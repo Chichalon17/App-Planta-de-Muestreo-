@@ -44,22 +44,26 @@ export function closeModal() { const m = $("#modal"); m.classList.add("hidden");
 const nuevoRegistro = () => ({ cat: null, fase: null, falla_id: null, detalle: "", fecha_inicio: hoy(), hora_inicio: "", fecha_fin: "", hora_fin: "", comentario: "", fotos: [] });
 const ui = { tab: null, reg: nuevoRegistro(), filtroCat: "" };
 
-const BASE = [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["camiones", "camion", "Camiones"], ["grafica", "grafica", "Gráfica"]];
+const BASE = [["registrar", "registrar", "Registrar"], ["paros", "paros", "Paros"], ["camiones", "camion", "Día"], ["grafica", "grafica", "Gráfica"]];
+const SOLO_GRAFICAS = [["grafica", "grafica", "Gráficas"]];
 const TABS = {
   trabajador: BASE,
-  encargado: BASE,
   admin: [...BASE, ["ajustes", "ajustes", "Ajustes"]],
-  // Supervisor y jefe solo ven las gráficas de paros y de camiones
-  supervisor: [["grafica", "grafica", "Gráficas"]],
-  jefe: [["grafica", "grafica", "Gráficas"]],
+  // Encargado, supervisor y jefe solo ven las gráficas (y las exportan a Excel o PDF); registran los trabajadores
+  encargado: SOLO_GRAFICAS,
+  supervisor: SOLO_GRAFICAS,
+  jefe: SOLO_GRAFICAS,
 };
 export const ROL = { admin: "Administrador", encargado: "Encargado", trabajador: "Trabajador", supervisor: "Supervisor", jefe: "Jefe" };
-export const soloVer = () => ["supervisor", "jefe"].includes(S.user?.role);
+export const soloVer = () => ["encargado", "supervisor", "jefe"].includes(S.user?.role);
 
 const enCurso = () => S.snap.paros.filter((p) => !p.hora_fin);
 const navBadges = () => ({ paros: enCurso().length });
 const syncText = () => (S.syncing ? "Sincronizando…" : !S.online ? `Sin conexión${S.queue.length ? ` · ${S.queue.length} por enviar` : ""}` : S.queue.length ? `${S.queue.length} por enviar` : "Sincronizado");
-export const puedeEditar = (p) => !soloVer() && (["admin", "encargado"].includes(S.user.role) || p.user_id === S.user.id);
+// Un paro solo se borra en los primeros 5 minutos después de registrarlo (el servidor también lo revisa)
+const MIN_BORRAR = 5;
+const puedeBorrar = (p) => puedeEditar(p) && p.created_at && Date.now() - Date.parse(p.created_at) < MIN_BORRAR * 60_000;
+export const puedeEditar = (p) => !soloVer() && (S.user.role === "admin" || p.user_id === S.user.id);
 
 function updateChrome() {
   const b = $("#syncBtn");
@@ -272,7 +276,7 @@ export function paroCard(p, acciones = true) {
     <div class="row foot"><span class="muted small grow">${esc(p.usuario || "")}${p.local ? ' <span class="tag local">Sin enviar</span>' : ""}</span>
       ${acciones && (p.fotos?.length || puedeEditar(p)) ? `<button class="btn alt sm" data-fotos="${p.client_id}">${icon("foto")}<span>${p.fotos?.length ? `Fotos (${p.fotos.length})` : "Foto"}</span></button>` : ""}
       ${acciones && !soloVer() ? `<button class="btn alt sm wa" data-wa="${p.client_id}" title="Avisar por WhatsApp">${icon("whatsapp")}<span>WhatsApp</span></button>` : ""}
-      ${acciones && puedeEditar(p) ? `<button class="btn alt sm" data-edit="${p.client_id}">Editar</button><button class="btn alt sm danger-txt" data-del="${p.client_id}">Borrar</button>` : ""}
+      ${acciones && puedeEditar(p) ? `<button class="btn alt sm" data-edit="${p.client_id}">Editar</button>${puedeBorrar(p) ? `<button class="btn alt sm danger-txt" data-del="${p.client_id}">Borrar</button>` : ""}` : ""}
     </div></div>`;
 }
 
@@ -299,7 +303,7 @@ export function bindParoActions(root, after = () => render()) {
   $$("[data-fin]", root).forEach((b) => (b.onclick = async () => {
     const p = find(b.dataset.fin);
     const h = ahora(), f = hoy();
-    if (!calcMinutos(p.fecha_inicio, p.hora_inicio, f, h)) return toast("El paro lleva menos de un minuto. Si se registró por error, borralo.", true);
+    if (!calcMinutos(p.fecha_inicio, p.hora_inicio, f, h)) return toast("El paro lleva menos de un minuto. Si se registró por error, podés borrarlo en los primeros 5 minutos.", true);
     if (!confirm(`¿La planta ya arrancó? Se guarda que reanudó a las ${hora12(h)}.`)) return;
     await act("paro_update", { paro_client_id: p.client_id, changes: { fecha_fin: f, hora_fin: h } });
     toast("Paro terminado"); after();
@@ -308,7 +312,8 @@ export function bindParoActions(root, after = () => render()) {
   }));
   $$("[data-del]", root).forEach((b) => (b.onclick = async () => {
     const p = find(b.dataset.del);
-    if (!confirm(`¿Borrar el paro "${p.falla}" del ${p.fecha_inicio}?`)) return;
+    if (!puedeBorrar(p)) { toast(`Ya pasaron ${MIN_BORRAR} minutos desde que se registró; ya no se puede borrar, solo editar`, true); return after(); }
+    if (!confirm(`¿Borrar el paro "${p.falla}"? Después de ${MIN_BORRAR} minutos de registrado ya no se puede borrar.`)) return;
     await act("paro_delete", { paro_client_id: p.client_id });
     toast("Paro borrado"); after();
   }));

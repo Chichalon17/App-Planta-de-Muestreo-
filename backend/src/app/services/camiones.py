@@ -81,5 +81,6 @@ async def list_dias(db, desde=None, hasta=None):
     if hasta:
         where.append("c.fecha <= ?"); params.append(hasta)
     return await db.fetch_all(
-        "SELECT c.id, c.client_id, c.fecha, c.hora_paro, c.camiones, c.comentario, c.user_id, u.full_name AS usuario, c.created_at "
+        "SELECT c.id, c.client_id, c.fecha, c.hora_paro, c.camiones, c.comentario, c.user_id, u.full_name AS usuario, c.created_at, "
+        "(SELECT i.hora FROM inicios_dia i WHERE i.fecha = c.fecha AND i.deleted = 0) AS hora_inicio "
         f"FROM camiones_dia c JOIN users u ON u.id = c.user_id WHERE {' AND '.join(where)} ORDER BY c.fecha DESC", params)

@@ -61,7 +61,7 @@ async def test_validaciones(client, h):
     assert res[0]["status"] == "rejected" and "comentario" in res[0]["message"]
 
 
-async def test_en_curso_terminar_editar_borrar_y_permisos(client, h):
+async def test_en_curso_terminar_editar_borrar_y_permisos(client, h, db):
     f = await falla(client, h["juan"], "Falta de camiones")
     pid = str(uuid.uuid4())
     await sync(client, h["juan"], act("paro_create", {"paro_client_id": pid, "falla_id": f["id"],
@@ -75,8 +75,19 @@ async def test_en_curso_terminar_editar_borrar_y_permisos(client, h):
     res = await sync(client, h["juan"], act("paro_update", {"paro_client_id": pid, "changes": {"fecha_fin": "2026-12-10", "hora_fin": "11:05"}}))
     assert res[0]["status"] == "applied", res
     assert (await client.get("/api/paros", headers=h["juan"])).json()[0]["minutos"] == 65
-    # el encargado puede borrar
+    # el encargado solo ve gráficas: no borra
     res = await sync(client, h["enc"], act("paro_delete", {"paro_client_id": pid}))
+    assert res[0]["status"] == "rejected" and "solo puede ver" in res[0]["message"]
+    # pasados 5 minutos desde que se guardó, nadie lo puede borrar (ni el administrador)
+    await db.execute("UPDATE paros SET created_at = '2020-01-01T00:00:00Z' WHERE client_id = ?", (pid,))
+    for quien in ("juan", "admin"):
+        res = await sync(client, h[quien], act("paro_delete", {"paro_client_id": pid}))
+        assert res[0]["status"] == "rejected" and "primeros 5 minutos" in res[0]["message"]
+    assert len((await client.get("/api/paros", headers=h["juan"])).json()) == 1
+    # recién registrado sí se puede borrar
+    from app.errors import now_iso
+    await db.execute("UPDATE paros SET created_at = ? WHERE client_id = ?", (now_iso(), pid))
+    res = await sync(client, h["juan"], act("paro_delete", {"paro_client_id": pid}))
     assert res[0]["status"] == "applied"
     assert (await client.get("/api/paros", headers=h["juan"])).json() == []
 
@@ -141,10 +152,10 @@ async def test_camiones_por_dia(client, h):
                       ("camion_create", {"camion_client_id": "c4", "fecha": "2026-12-12", "camiones": 1}))
     assert [x["status"] for x in res] == ["applied", "rejected", "applied", "rejected"]
     assert "Ya se anotaron" in res[1]["message"] and "hora" in res[3]["message"]
-    # Pedro no puede cambiar el de Juan; el encargado sí
+    # Pedro no puede cambiar el de Juan; el administrador sí
     res = await _sync(client, h["pedro"], ("camion_update", {"camion_client_id": "c1", "changes": {"camiones": 1}}))
     assert res[0]["status"] == "rejected"
-    res = await _sync(client, h["enc"], ("camion_update", {"camion_client_id": "c1", "changes": {"camiones": 121, "hora_paro": "22:40"}}))
+    res = await _sync(client, h["admin"], ("camion_update", {"camion_client_id": "c1", "changes": {"camiones": 121, "hora_paro": "22:40"}}))
     assert res[0]["status"] == "applied"
     ds = (await client.get("/api/camiones?desde=2026-12-01", headers=h["juan"])).json()
     assert [(d["fecha"], d["hora_paro"], d["camiones"]) for d in ds] == [("2026-12-11", "21:15", 98), ("2026-12-10", "22:40", 121)]
@@ -155,6 +166,24 @@ async def test_camiones_por_dia(client, h):
     assert res[0]["status"] == "applied"
     snap = (await client.get("/api/sync/snapshot", headers=h["juan"])).json()
     assert "camiones" in snap
+
+
+async def test_inicio_del_dia(client, h):
+    res = await _sync(client, h["juan"],
+                      ("inicio_create", {"inicio_client_id": "i1", "fecha": "2026-12-11", "hora": "06:10"}),
+                      ("inicio_create", {"inicio_client_id": "i2", "fecha": "2026-12-11", "hora": "07:00"}),
+                      ("inicio_create", {"inicio_client_id": "i3", "fecha": "2026-12-12", "hora": "6am"}),
+                      ("camion_create", {"camion_client_id": "ci1", "fecha": "2026-12-11", "hora_paro": "22:30", "camiones": 120}))
+    assert [x["status"] for x in res] == ["applied", "rejected", "rejected", "applied"]
+    assert "Ya se anotó el inicio" in res[1]["message"]
+    assert (await _sync(client, h["pedro"], ("inicio_update", {"inicio_client_id": "i1", "changes": {"hora": "05:00"}})))[0]["status"] == "rejected"
+    assert (await _sync(client, h["juan"], ("inicio_update", {"inicio_client_id": "i1", "changes": {"hora": "06:05"}})))[0]["status"] == "applied"
+    snap = (await client.get("/api/sync/snapshot", headers=h["juan"])).json()
+    assert [(i["fecha"], i["hora"]) for i in snap["inicios"]] == [("2026-12-11", "06:05")]
+    dias = (await client.get("/api/camiones?desde=2026-12-11&hasta=2026-12-11", headers=h["juan"])).json()
+    assert dias[0]["hora_inicio"] == "06:05"
+    assert (await _sync(client, h["juan"], ("inicio_delete", {"inicio_client_id": "i1"})))[0]["status"] == "applied"
+    assert (await client.get("/api/sync/snapshot", headers=h["juan"])).json()["inicios"] == []
 
 
 async def test_fotos_de_paro(client, h):

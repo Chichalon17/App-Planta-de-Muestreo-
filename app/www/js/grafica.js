@@ -1,6 +1,7 @@
 // Gráfica de minutos de paro (por categoría, falla, día y equipo) y de camiones por día. Exporta a Excel.
 import { S, http } from "./api.js";
 import { $, $$, CATS, bindParoActions, esc, faseTxt, paroCard, rerender, toast } from "./app.js";
+import { exportarExcel, exportarPdf } from "./exportar.js";
 import { icon } from "./icons.js";
 import { recibeAvisos, renderAvisos } from "./avisos.js";
 import { dur, hora12, hoy, sumarDias } from "./tiempo.js";
@@ -48,7 +49,8 @@ export async function renderGrafica(root) {
         <div><label>Hasta</label><input type="date" id="g_h" value="${gf.hasta}"></div>
       </div>
       <label>Tipo</label><div class="chips"><button class="chip ${!gf.cat ? "on" : ""}" data-c="">Todos</button>${Object.entries(CATS).map(([k, c]) => `<button class="chip ${gf.cat === k ? "on" : ""}" data-c="${k}">${c.nombre}</button>`).join("")}</div>
-      <div class="row" style="margin-top:6px"><button class="btn grow" id="g_ap">Ver</button><button class="btn warn" id="g_x">${icon("descargar")}<span>Exportar Excel</span></button></div>
+      <div class="row" style="margin-top:6px"><button class="btn grow" id="g_ap">Ver</button></div>
+      <div class="row" style="margin-top:6px"><button class="btn alt grow" id="g_x">${icon("descargar")}<span>Excel</span></button><button class="btn alt grow" id="g_pdf">${icon("descargar")}<span>PDF</span></button></div>
     </div>
     <div id="gbody"><div class="empty">Cargando…</div></div>`;
   $$("[data-r]", root).forEach((b) => (b.onclick = () => { gf.rango = b.dataset.r; [gf.desde, gf.hasta] = RANGOS[b.dataset.r][1](); renderGrafica(root); }));
@@ -58,6 +60,7 @@ export async function renderGrafica(root) {
     if (gf.desde > gf.hasta) [gf.desde, gf.hasta] = [gf.hasta, gf.desde];
     renderGrafica(root);
   };
+  $("#g_x").onclick = $("#g_pdf").onclick = () => toast("Esperá que carguen las gráficas", true);
   charts.splice(0).forEach((c) => c.destroy());
   renderAvisos($("#avisos", root));
 
@@ -106,7 +109,9 @@ export async function renderGrafica(root) {
     </div>
     ${dias.length ? `<div class="card"><h3>Camiones por día</h3><div class="chart-box"><canvas id="c_cam"></canvas></div></div>` : `<div class="empty">No hay camiones anotados en estas fechas</div>`}`;
   bindParoActions($("#gbody"), () => { rerender(); });
-  $("#g_x").onclick = () => exportar(hechos, porFalla, dias);
+  const datos = { hechos, porFalla, dias, total, porCat, camiones, desde: gf.desde, hasta: gf.hasta, cat: gf.cat };
+  $("#g_x").onclick = () => exportarExcel(datos);
+  $("#g_pdf").onclick = () => exportarPdf(datos);
   if (!window.Chart) return;
   const C = window.Chart;
   const fechasRango = [];
@@ -161,20 +166,3 @@ export async function renderGrafica(root) {
   }
 }
 
-function exportar(hechos, porFalla, dias = []) {
-  if (window.Capacitor?.isNativePlatform?.()) return toast("Para descargar el Excel usá la app desde la PC o el navegador", true);
-  if (!window.XLSX) return toast("Excel no disponible", true);
-  if (!hechos.length && !dias.length) return toast("No hay paros ni camiones en estas fechas", true);
-  const X = window.XLSX, wb = X.utils.book_new();
-  if (hechos.length) X.utils.book_append_sheet(wb, X.utils.json_to_sheet(hechos.map((p) => ({
-    Fecha: p.fecha_inicio, Inicio: p.hora_inicio, "Fecha fin": p.fecha_fin, Fin: p.hora_fin, Minutos: p.minutos,
-    Tipo: CATS[p.categoria].nombre, Fase: faseTxt(p.fase), Falla: p.falla, Detalle: p.detalle || "", Comentario: p.comentario || "", "Registró": p.usuario || "",
-  }))), "Paros");
-  if (porFalla.length) X.utils.book_append_sheet(wb, X.utils.json_to_sheet(porFalla.map((f) => ({
-    Falla: f.falla, Tipo: CATS[f.categoria].nombre, Fase: faseTxt(f.fase), Paros: f.n, Minutos: f.min, Horas: Math.round((f.min / 60) * 100) / 100,
-  }))), "Por falla");
-  if (dias.length) X.utils.book_append_sheet(wb, X.utils.json_to_sheet([...dias].sort((a, b) => a.fecha.localeCompare(b.fecha)).map((t) => ({
-    Fecha: t.fecha, "Hora en que paró la planta": t.hora_paro, Camiones: t.camiones, Comentario: t.comentario || "", "Registró": t.usuario || "",
-  }))), "Camiones");
-  X.writeFile(wb, `Paros planta de muestreo ${gf.desde} a ${gf.hasta}.xlsx`);
-}
