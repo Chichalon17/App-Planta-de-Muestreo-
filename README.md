@@ -90,6 +90,10 @@ Para probar la app contra el servidor local, cambiá `DEFAULT_API` en `app/www/j
 - **Rol superintendente**: nuevo, con los mismos permisos que jefe; recibe los avisos cuando la planta para y cuando reanuda.
 - Migración `0005_rol_superintendente.sql`: rehace la tabla `users` (como la 0002) solo para aceptar el rol nuevo, conservando a todos los usuarios con su mismo id, clave y datos.
 
+## Novedades (17-dic-2026)
+
+- **Excel y PDF en la APK**: el archivo se guarda en el teléfono y se abre el menú de compartir para enviarlo por WhatsApp o correo, o guardarlo en Drive o Archivos. Usa los complementos de Capacitor `@capacitor/filesystem` y `@capacitor/share`. Sin cambios en la base.
+
 ## Aviso de cada paro (16-dic-2026)
 
 - Supervisores, jefes y el administrador pueden activar en la pestaña Gráficas un aviso que les llega al teléfono cada vez que se registra un paro (tipo, falla, hora y quién lo reportó).

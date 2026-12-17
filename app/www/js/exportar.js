@@ -1,5 +1,5 @@
-// Exportar las gráficas a Excel o a PDF. En el teléfono se ofrece compartir (WhatsApp, correo, Archivos);
-// en la PC se descarga.
+// Exportar las gráficas a Excel o a PDF. En el teléfono (web o APK) se ofrece compartir o guardar
+// (WhatsApp, correo, Drive, Archivos); en la PC se descarga.
 import { S } from "./api.js";
 import { CATS, faseTxt, toast } from "./app.js";
 import { dur, hora12 } from "./tiempo.js";
@@ -8,7 +8,33 @@ const nativa = () => window.Capacitor?.isNativePlatform?.();
 const dm = (f) => (f ? `${f.slice(8)}/${f.slice(5, 7)}/${f.slice(0, 4)}` : "");
 const inicioDe = (t) => t.hora_inicio || (S.snap.inicios || []).find((i) => i.fecha === t.fecha)?.hora || "";
 
+// En la APK el WebView no descarga archivos: se guarda en el teléfono y se abre el menú de compartir
+// (WhatsApp, correo, Drive, Archivos). Usa los complementos Filesystem y Share de Capacitor.
+const aBase64 = (blob) => new Promise((ok, mal) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(",")[1] || "");
+  r.onerror = () => mal(r.error);
+  r.readAsDataURL(blob);
+});
+
+async function entregarEnApp(blob, nombre) {
+  const P = window.Capacitor?.Plugins || {};
+  if (!P.Filesystem || !P.Share) { toast("Esta versión de la app no puede guardar archivos; actualizá la APK", true); return; }
+  const limpio = nombre.replace(/[\\/:*?"<>|]/g, "-");
+  const { uri } = await P.Filesystem.writeFile({ path: limpio, data: await aBase64(blob), directory: "CACHE" });
+  try {
+    await P.Share.share({ title: limpio, dialogTitle: "Guardar o enviar " + limpio, files: [uri] });
+  } catch (e) {
+    if (/cancel/i.test(String(e?.message || e))) return;
+    throw e;
+  }
+}
+
 async function entregar(blob, nombre) {
+  if (nativa()) {
+    try { await entregarEnApp(blob, nombre); } catch (e) { toast("No se pudo guardar el archivo: " + (e?.message || e), true); }
+    return;
+  }
   const file = typeof File === "function" ? new File([blob], nombre, { type: blob.type }) : null;
   const telefono = window.matchMedia?.("(pointer: coarse)").matches;
   if (telefono && file && navigator.canShare?.({ files: [file] })) {
@@ -20,14 +46,7 @@ async function entregar(blob, nombre) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function sinApp() {
-  if (!nativa()) return false;
-  toast("Para descargar, abrí la versión web (en el navegador del teléfono o la PC)", true);
-  return true;
-}
-
 export async function exportarExcel(d) {
-  if (sinApp()) return;
   if (!window.XLSX) return toast("Excel no disponible", true);
   if (!d.hechos.length && !d.dias.length) return toast("No hay paros ni camiones en estas fechas", true);
   const X = window.XLSX, wb = X.utils.book_new();
@@ -57,7 +76,6 @@ function cargarPdf() {
 }
 
 export async function exportarPdf(d) {
-  if (sinApp()) return;
   if (!d.hechos.length && !d.dias.length) return toast("No hay paros ni camiones en estas fechas", true);
   try { await cargarPdf(); } catch { return toast("No se pudo preparar el PDF; revisá la conexión", true); }
   const doc = new window.jspdf.jsPDF({ unit: "mm", format: "a4" });
